@@ -622,6 +622,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "lens_inputs_id": {
+            "description": "Approved growth-quality lens inputs version",
+            "format": "int64",
+            "type": "integer"
+          },
           "market_size": {
             "type": "boolean"
           },
@@ -670,6 +675,10 @@
           },
           "fair_value_range": {
             "description": "Keep the fair value range: stored with the scenario DCF version when the run has scenarios, otherwise a manual version at the midpoint",
+            "type": "boolean"
+          },
+          "lens_inputs": {
+            "description": "Approve the growth-quality lens inputs: the lens uses them from now on",
             "type": "boolean"
           },
           "market_size": {
@@ -2785,6 +2794,87 @@
         ],
         "type": "object"
       },
+      "LensDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "acquired_revenue_share": {
+            "type": "string"
+          },
+          "as_of": {
+            "description": "YYYY-MM-DD; defaults to the approval date",
+            "type": "string"
+          },
+          "debt_purpose": {
+            "enum": [
+              "growth",
+              "buybacks",
+              "dividends",
+              "losses"
+            ],
+            "type": "string"
+          },
+          "eps_growth_3_5y": {
+            "description": "Consensus 3 to 5 year EPS growth; omitted when no multi-year estimate exists",
+            "type": "string"
+          },
+          "forward_eps": {
+            "type": "string"
+          },
+          "forward_revenue_ntm": {
+            "type": "string"
+          },
+          "gross_margin": {
+            "type": "string"
+          },
+          "growth_capex": {
+            "type": "string"
+          },
+          "normalized_net_income": {
+            "type": "string"
+          },
+          "organic_growth": {
+            "type": "string"
+          },
+          "peers": {
+            "description": "3 to 5 direct competitors with their revenue growth, or empty when not found",
+            "items": {
+              "$ref": "#/components/schemas/LensPeer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "period_end": {
+            "description": "YYYY-MM-DD end of the latest reported quarter the inputs cover",
+            "type": "string"
+          },
+          "sbc": {
+            "type": "string"
+          },
+          "source": {
+            "description": "Where every number comes from",
+            "type": "string"
+          },
+          "unusual_items": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "peers",
+          "normalized_net_income",
+          "unusual_items",
+          "sbc",
+          "gross_margin",
+          "forward_eps",
+          "organic_growth",
+          "acquired_revenue_share",
+          "debt_purpose",
+          "source",
+          "period_end"
+        ],
+        "type": "object"
+      },
       "LensHints": {
         "additionalProperties": false,
         "properties": {
@@ -3318,6 +3408,9 @@
               "array",
               "null"
             ]
+          },
+          "lens": {
+            "$ref": "#/components/schemas/LensDraft"
           },
           "market_size_notes": {
             "type": "string"

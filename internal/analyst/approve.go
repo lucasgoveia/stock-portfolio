@@ -74,7 +74,7 @@ func (s *Service) Approve(ctx context.Context, id int64, in ApproveInput) (Run, 
 		return Run{}, fmt.Errorf("%w: run has no output", ErrConflict)
 	}
 	o, ap := run.Output, run.Approvals
-	if len(in.Catalysts) == 0 && !in.MarketSize && !in.Summary && !in.ThesisCheck && !in.Scenarios && !in.FairValueRange {
+	if len(in.Catalysts) == 0 && !in.MarketSize && !in.Summary && !in.ThesisCheck && !in.Scenarios && !in.FairValueRange && !in.LensInputs {
 		return Run{}, validationf("select at least one part to approve")
 	}
 	idx := slices.Clone(in.Catalysts)
@@ -99,6 +99,17 @@ func (s *Service) Approve(ctx context.Context, id int64, in ApproveInput) (Run, 
 	}
 	if in.Scenarios && ap.DCFFairValueID != nil {
 		return Run{}, fmt.Errorf("%w: scenarios were already approved", ErrConflict)
+	}
+	if in.LensInputs {
+		if o.Lens == nil {
+			return Run{}, validationf("the run has no lens inputs")
+		}
+		if ap.LensInputsID != nil {
+			return Run{}, fmt.Errorf("%w: the lens inputs were already approved", ErrConflict)
+		}
+		if s.d.Lens == nil {
+			return Run{}, validationf("the growth-quality lens is not available")
+		}
 	}
 	if in.FairValueRange && !o.hasRange() {
 		return Run{}, validationf("the run has no fair value range")
@@ -215,6 +226,17 @@ func (s *Service) Approve(ctx context.Context, id int64, in ApproveInput) (Run, 
 			return Run{}, err
 		}
 		ap.ThesisCheck = true
+	}
+	if in.LensInputs {
+		li, err := o.Lens.Inputs(s.now())
+		if err != nil {
+			return Run{}, validationf("%v", err)
+		}
+		lid, err := s.d.Lens.CreateApproved(ctx, run.AssetID, li)
+		if err != nil {
+			return Run{}, err
+		}
+		ap.LensInputsID = &lid
 	}
 	return s.setStatus(ctx, id, StatusApproved, ap)
 }

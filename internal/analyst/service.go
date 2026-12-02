@@ -18,6 +18,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/lucasgoveia/stock-portfolio/internal/assets"
+	"github.com/lucasgoveia/stock-portfolio/internal/engine"
 	"github.com/lucasgoveia/stock-portfolio/internal/fundamentals"
 	"github.com/lucasgoveia/stock-portfolio/internal/marketdata"
 	"github.com/lucasgoveia/stock-portfolio/internal/money"
@@ -84,9 +85,16 @@ type Deps struct {
 	Fundamentals Fundamentals
 	US           USFilings
 	BR           BRFilings
+	// Lens (optional) stores approved growth-quality lens inputs.
+	Lens LensStore
 	// Client is the model; nil means no API key is configured.
 	Client Client
 	Clock  func() time.Time
+}
+
+// LensStore keeps lens inputs the investor approved (internal/lens).
+type LensStore interface {
+	CreateApproved(ctx context.Context, assetID int64, in engine.AnalystInputs) (int64, error)
 }
 
 // Service runs and stores analyst runs.

@@ -129,15 +129,15 @@ func run() error {
 	if cfg.AnthropicAPIKey != "" {
 		aiClient = analyst.NewAnthropicClient(cfg.AnthropicAPIKey)
 	}
+	lensSvc := lens.NewService(conn, assetSvc, settingsSvc.Params, nil)
 	analystSvc := analyst.NewService(analyst.Deps{
 		Conn: conn, Assets: assetSvc, Settings: settingsSvc, Thesis: thesisSvc, Valuation: valuationSvc,
-		Research: researchSvc, Fundamentals: fundSvc, US: edgar, BR: cvm, Client: aiClient,
+		Research: researchSvc, Fundamentals: fundSvc, US: edgar, BR: cvm, Client: aiClient, Lens: lensSvc,
 	})
 	settingsSvc.UseUsage(analystSvc.MonthSpend)
 	candidateSvc := candidates.NewService(conn, assetSvc, analystSvc, nil)
 	trackSvc := tracking.NewService(conn, assetSvc, valuationSvc, alertSvc, thesisSvc, settingsSvc)
 	fundSvc.OnRefresh(trackSvc.Evaluate)
-	lensSvc := lens.NewService(conn, assetSvc, settingsSvc.Params, nil)
 	portfolioSvc := portfolio.NewService(portfolio.Deps{
 		Conn: conn, Assets: assetSvc, Trades: tradeSvc, Cash: cashSvc, Rates: rateStore, Ratings: ratingSvc,
 		Valuation: valuationSvc, Thesis: thesisSvc, Research: researchSvc, Alerts: alertSvc, Tactical: tacticalSvc, Tax: taxSvc, Dividends: dividendSvc, Lens: lensSvc,

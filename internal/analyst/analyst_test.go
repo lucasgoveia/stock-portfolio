@@ -15,6 +15,7 @@ import (
 	"github.com/lucasgoveia/stock-portfolio/internal/assets"
 	"github.com/lucasgoveia/stock-portfolio/internal/engine"
 	"github.com/lucasgoveia/stock-portfolio/internal/fundamentals"
+	"github.com/lucasgoveia/stock-portfolio/internal/lens"
 	"github.com/lucasgoveia/stock-portfolio/internal/marketdata"
 	"github.com/lucasgoveia/stock-portfolio/internal/money"
 	"github.com/lucasgoveia/stock-portfolio/internal/research"
@@ -102,6 +103,7 @@ type env struct {
 	assets *assets.Service
 	vals   *valuation.Service
 	notes  *research.Service
+	lens   *lens.Service
 	sets   *settings.Service
 	now    *time.Time
 	us, br int64
@@ -146,7 +148,8 @@ func setup(t *testing.T, withKey bool) *env {
 		FundamentalMetrics: fundamentals.FundamentalMetrics{Revenue: &rev, Shares: &sh},
 	}}
 	e := &env{client: &fakeClient{text: goodOutput, in: 40000, out: 5000}, assets: as, vals: vals, notes: notes, sets: sets, now: &now, us: us.ID, br: br.ID, fund: fund}
-	d := Deps{Conn: conn, Assets: as, Settings: sets, Thesis: th, Valuation: vals, Research: notes, Fundamentals: fund, US: fakeUS{}, BR: fakeBR{}, Clock: clock}
+	d := Deps{Conn: conn, Assets: as, Settings: sets, Thesis: th, Valuation: vals, Research: notes, Fundamentals: fund, US: fakeUS{}, BR: fakeBR{}, Clock: clock, Lens: lens.NewService(conn, as, sets.Params, clock)}
+	e.lens = d.Lens.(*lens.Service)
 	if withKey {
 		d.Client = e.client
 	}
@@ -631,5 +634,74 @@ func TestApproveRangeOnlyWithoutScenarios(t *testing.T) {
 	man, err := e.vals.Get(ctx, *got.Approvals.RangeFairValue)
 	if err != nil || man.Method != valuation.MethodManual || man.ValuePerShare.String() != "180" || man.Currency != "USD" {
 		t.Fatalf("range fv = %+v %v", man, err)
+	}
+}
+
+const lensJSON = `, "lens": {
+  "peers": [], "normalized_net_income": 20, "unusual_items": 1, "sbc": 2, "gross_margin": 0.6, "forward_eps": 0,
+  "organic_growth": 0.12, "acquired_revenue_share": 0.02, "debt_purpose": "growth",
+  "source": "https://sec.test/10k.htm", "period_end": "2026-09-30"
+}}`
+
+func TestApproveLensInputs(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t, true)
+	e.client.text = strings.TrimSpace(goodOutput)
+	e.client.text = e.client.text[:len(e.client.text)-1] + lensJSON
+	run, err := e.svc.Run(ctx, e.us)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Output.Lens == nil {
+		t.Fatal("run lost its lens draft")
+	}
+	// A draft is not used until the investor approves it.
+	if v, _ := e.lens.ListInputs(ctx, e.us); len(v) != 0 {
+		t.Fatalf("inputs before approval = %d", len(v))
+	}
+	got, err := e.svc.Approve(ctx, run.ID, ApproveInput{LensInputs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Approvals.LensInputsID == nil {
+		t.Fatalf("approvals = %+v", got.Approvals)
+	}
+	v, _ := e.lens.ListInputs(ctx, e.us)
+	if len(v) != 1 || v[0].Status != "approved" || v[0].Inputs.DebtPurpose != "growth" || v[0].Inputs.AsOf.IsZero() {
+		t.Fatalf("inputs = %+v", v)
+	}
+	if _, err := e.svc.Approve(ctx, run.ID, ApproveInput{LensInputs: true}); !errors.Is(err, ErrConflict) {
+		t.Errorf("second approval err = %v", err)
+	}
+}
+
+func TestApproveLensNeedsLensInRun(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t, true)
+	run, err := e.svc.Run(ctx, e.us)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Approve(ctx, run.ID, ApproveInput{LensInputs: true}); !errors.Is(err, ErrValidation) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestInvalidLensDraftRejected(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t, true)
+	bad := strings.TrimSpace(goodOutput)
+	bad = bad[:len(bad)-1] + strings.Replace(lensJSON, `"debt_purpose": "growth"`, `"debt_purpose": "fun"`, 1)
+	e.client.text = bad
+	if _, err := e.svc.Run(ctx, e.us); err == nil {
+		t.Fatal("a lens with an unknown debt purpose must fail validation")
+	}
+}
+
+func TestRulesMentionLens(t *testing.T) {
+	for _, m := range []Mode{ModeAPI, ModeMCP} {
+		if r := Rules(m); !strings.Contains(r, "lens (optional)") || !strings.Contains(r, "eps_growth_3_5y") {
+			t.Errorf("mode %d: lens rules missing", m)
+		}
 	}
 }

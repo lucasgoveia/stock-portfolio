@@ -445,3 +445,17 @@ func sortDesc(s []string) {
 		}
 	}
 }
+
+// CreateApproved stores inputs the investor has just approved (for example by
+// approving a part of an analyst run) and returns the new version's id.
+func (s *Service) CreateApproved(ctx context.Context, assetID int64, in engine.AnalystInputs) (int64, error) {
+	d, err := s.CreateDraft(ctx, assetID, in)
+	if err != nil {
+		return 0, err
+	}
+	a, err := s.Approve(ctx, d.ID)
+	if err != nil {
+		return 0, err
+	}
+	return a.ID, nil
+}

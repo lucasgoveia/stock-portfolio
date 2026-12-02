@@ -9,6 +9,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/lucasgoveia/stock-portfolio/internal/engine"
+	"github.com/lucasgoveia/stock-portfolio/internal/lens"
 )
 
 func obj(props map[string]any, required ...string) map[string]any {
@@ -94,6 +95,7 @@ func outputSchema() map[string]any {
 			"title": str("Document title"),
 			"url":   str("URL exactly as provided"),
 		}, "title", "url"), "Provided documents the answer relied on"),
+		"lens": lensSchema(),
 	}, "catalysts", "market_size_notes", "scenarios", "initiatives", "fair_value_range", "thesis_check", "sources")
 }
 
@@ -219,6 +221,9 @@ func (o *Output) check(full bool) error {
 			return invalidf("thesis check %d has no condition", i+1)
 		}
 	}
+	if err := o.checkLens(); err != nil {
+		return err
+	}
 	if o.Catalysts == nil {
 		o.Catalysts = []Catalyst{}
 	}
@@ -290,4 +295,44 @@ func (o *Output) restrictSources(allowed map[string]bool) int {
 		o.Initiatives[i].Sources = keep
 	}
 	return dropped
+}
+
+func lensSchema() map[string]any {
+	peer := obj(map[string]any{
+		"name":      str("Competitor name"),
+		"growth_4q": num("Revenue growth, last four quarters against the prior four (fraction)"),
+		"growth_2y": num("Revenue growth, last two years annualized (fraction)"),
+	}, "name", "growth_4q", "growth_2y")
+	return withDesc(obj(map[string]any{
+		"peers":                  arr(peer, "3 to 5 direct competitors; empty when none can be named from the evidence"),
+		"normalized_net_income":  num("Normalized (non-GAAP) net income of the latest fiscal year, same currency as the filings"),
+		"unusual_items":          num("Unusual items inside pre-tax income of the latest fiscal year (signed)"),
+		"sbc":                    num("Stock-based compensation expense of the latest fiscal year"),
+		"gross_margin":           num("Gross margin as a fraction"),
+		"forward_eps":            num("Consensus next-year EPS in the filings' currency; 0 when unknown"),
+		"eps_growth_3_5y":        num("Consensus 3 to 5 year EPS growth as a fraction; leave out when no multi-year estimate exists, never substitute next-year growth"),
+		"forward_revenue_ntm":    num("Consensus next-twelve-month revenue; leave out when unknown"),
+		"organic_growth":         num("Organic revenue growth as a fraction, excluding acquisitions"),
+		"acquired_revenue_share": num("Share of revenue growth bought through acquisitions, fraction"),
+		"debt_purpose":           map[string]any{"type": "string", "enum": []string{engine.DebtPurposeGrowth, engine.DebtPurposeBuybacks, engine.DebtPurposeDividends, engine.DebtPurposeLosses}, "description": "What the company's debt funds"},
+		"source":                 str("Where the numbers come from: URLs or document titles"),
+		"as_of":                  str("YYYY-MM-DD the estimates were read; empty for today"),
+		"period_end":             str("YYYY-MM-DD end of the latest reported quarter the inputs cover"),
+	}, "peers", "normalized_net_income", "unusual_items", "sbc", "gross_margin", "forward_eps", "organic_growth", "acquired_revenue_share", "debt_purpose", "source", "period_end"),
+		"Optional. Inputs of the growth-quality lens, a second evaluation beside the DCF. Include only what the evidence supports; leave the whole object out when it does not")
+}
+
+// checkLens validates the optional lens draft like the lens service does.
+func (o *Output) checkLens() error {
+	if o.Lens == nil {
+		return nil
+	}
+	in, err := o.Lens.Inputs(time.Now())
+	if err != nil {
+		return invalidf("%v", err)
+	}
+	if err := lens.ValidateInputs(in); err != nil {
+		return invalidf("lens: %v", err)
+	}
+	return nil
 }

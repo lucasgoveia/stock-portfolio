@@ -1815,6 +1815,11 @@ export interface components {
             catalysts: number[] | null;
             /** Format: int64 */
             dcf_fair_value_id?: number;
+            /**
+             * Format: int64
+             * @description Approved growth-quality lens inputs version
+             */
+            lens_inputs_id?: number;
             market_size: boolean;
             note_ids: number[] | null;
             /** Format: int64 */
@@ -1827,6 +1832,8 @@ export interface components {
             catalysts?: number[] | null;
             /** @description Keep the fair value range: stored with the scenario DCF version when the run has scenarios, otherwise a manual version at the midpoint */
             fair_value_range?: boolean;
+            /** @description Approve the growth-quality lens inputs: the lens uses them from now on */
+            lens_inputs?: boolean;
             /** @description Save the market size notes as a note */
             market_size?: boolean;
             /** @description Create a scenario DCF fair value version */
@@ -2451,6 +2458,29 @@ export interface components {
             name: string;
             source: string;
         };
+        LensDraft: {
+            acquired_revenue_share: string;
+            /** @description YYYY-MM-DD; defaults to the approval date */
+            as_of?: string;
+            /** @enum {string} */
+            debt_purpose: "growth" | "buybacks" | "dividends" | "losses";
+            /** @description Consensus 3 to 5 year EPS growth; omitted when no multi-year estimate exists */
+            eps_growth_3_5y?: string;
+            forward_eps: string;
+            forward_revenue_ntm?: string;
+            gross_margin: string;
+            growth_capex?: string;
+            normalized_net_income: string;
+            organic_growth: string;
+            /** @description 3 to 5 direct competitors with their revenue growth, or empty when not found */
+            peers: components["schemas"]["LensPeer"][] | null;
+            /** @description YYYY-MM-DD end of the latest reported quarter the inputs cover */
+            period_end: string;
+            sbc: string;
+            /** @description Where every number comes from */
+            source: string;
+            unusual_items: string;
+        };
         LensHints: {
             qualifies_for_premium: boolean;
             suggest_tactical: boolean;
@@ -2598,6 +2628,7 @@ export interface components {
             dcf_base?: components["schemas"]["DCFBase"];
             fair_value_range: components["schemas"]["FairValueRange"];
             initiatives?: components["schemas"]["Initiative"][] | null;
+            lens?: components["schemas"]["LensDraft"];
             market_size_notes: string;
             scenarios: components["schemas"]["Scenarios"];
             sources: components["schemas"]["Source"][] | null;

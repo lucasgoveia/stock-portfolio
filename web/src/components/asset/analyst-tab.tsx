@@ -265,8 +265,9 @@ function RunView({ run, asset }: { run: Run; asset: Asset }) {
   const [summary, setSummary] = useState(false)
   const [dcf, setDcf] = useState(false)
   const [range, setRange] = useState(false)
+  const [lensInputs, setLensInputs] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const count = catalysts.length + [market, thesis, summary, dcf, range].filter(Boolean).length
+  const count = catalysts.length + [market, thesis, summary, dcf, range, lensInputs].filter(Boolean).length
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: qk.asset(asset.id) })
     void qc.invalidateQueries({ queryKey: qk.portfolio })
@@ -277,7 +278,7 @@ function RunView({ run, asset }: { run: Run; asset: Asset }) {
       unwrap(
         api.POST('/api/analyst/runs/{id}/approve', {
           params: { path: { id: run.id } },
-          body: { catalysts, market_size: market, thesis_check: thesis, summary, scenarios: dcf, fair_value_range: range },
+          body: { catalysts, market_size: market, thesis_check: thesis, summary, scenarios: dcf, fair_value_range: range, lens_inputs: lensInputs },
         }),
       ),
     onSuccess: () => {
@@ -289,6 +290,7 @@ function RunView({ run, asset }: { run: Run; asset: Asset }) {
       setSummary(false)
       setDcf(false)
       setRange(false)
+      setLensInputs(false)
       refresh()
     },
     onError: (e) => setError(errorMessage(e)),
@@ -462,6 +464,30 @@ function RunView({ run, asset }: { run: Run; asset: Asset }) {
           </div>
         )}
       </Panel>
+
+      {o.lens && (
+        <Panel title="Growth-quality lens inputs">
+          <dl className="num grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-3">
+            <div><dt className="text-muted-foreground text-xs">Organic growth</dt><dd>{o.lens.organic_growth}</dd></div>
+            <div><dt className="text-muted-foreground text-xs">Acquired share</dt><dd>{o.lens.acquired_revenue_share}</dd></div>
+            <div><dt className="text-muted-foreground text-xs">Gross margin</dt><dd>{o.lens.gross_margin}</dd></div>
+            <div><dt className="text-muted-foreground text-xs">Normalized net income</dt><dd>{o.lens.normalized_net_income}</dd></div>
+            <div><dt className="text-muted-foreground text-xs">Unusual items</dt><dd>{o.lens.unusual_items}</dd></div>
+            <div><dt className="text-muted-foreground text-xs">SBC</dt><dd>{o.lens.sbc}</dd></div>
+            <div><dt className="text-muted-foreground text-xs">Forward EPS</dt><dd>{o.lens.forward_eps}</dd></div>
+            <div><dt className="text-muted-foreground text-xs">EPS growth 3-5y</dt><dd>{o.lens.eps_growth_3_5y ?? 'no estimate'}</dd></div>
+            <div><dt className="text-muted-foreground text-xs">Debt funds</dt><dd>{o.lens.debt_purpose}</dd></div>
+          </dl>
+          <p className="text-muted-foreground mt-2 text-xs">
+            Peers: {(o.lens.peers ?? []).map((p) => p.name).join(', ') || 'none proposed'} · Source: {o.lens.source} · Latest quarter {o.lens.period_end}
+          </p>
+          <div className="mt-3 border-t pt-3">
+            <Check checked={lensInputs || ap.lens_inputs_id != null} disabled={!open || ap.lens_inputs_id != null} onChange={setLensInputs}>
+              Approve these as the lens inputs{ap.lens_inputs_id != null && ' (approved)'}
+            </Check>
+          </div>
+        </Panel>
+      )}
 
       {hasScenarios && (
       <Panel title="Scenarios">

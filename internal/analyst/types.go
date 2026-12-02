@@ -1,6 +1,9 @@
 package analyst
 
 import (
+	"fmt"
+	"time"
+
 	"github.com/shopspring/decimal"
 
 	"github.com/lucasgoveia/stock-portfolio/internal/capm"
@@ -181,6 +184,8 @@ type Output struct {
 	DCFBase     *DCFBase      `json:"dcf_base,omitempty"`
 	ThesisCheck []ThesisCheck `json:"thesis_check"`
 	Sources     []Source      `json:"sources"`
+	// Lens is the optional draft of the growth-quality lens inputs.
+	Lens *LensDraft `json:"lens,omitempty"`
 }
 
 // Approvals records what has been applied from a run.
@@ -192,6 +197,7 @@ type Approvals struct {
 	NoteIDs        []int64 `json:"note_ids"`
 	DCFFairValueID *int64  `json:"dcf_fair_value_id,omitempty"`
 	RangeFairValue *int64  `json:"range_fair_value_id,omitempty"`
+	LensInputsID   *int64  `json:"lens_inputs_id,omitempty" doc:"Approved growth-quality lens inputs version"`
 }
 
 // Run is one AI analyst run.
@@ -234,4 +240,48 @@ type ApproveInput struct {
 	ThesisCheck    bool  `json:"thesis_check,omitempty" doc:"Save the thesis check as a note"`
 	Scenarios      bool  `json:"scenarios,omitempty" doc:"Create a scenario DCF fair value version"`
 	FairValueRange bool  `json:"fair_value_range,omitempty" doc:"Keep the fair value range: stored with the scenario DCF version when the run has scenarios, otherwise a manual version at the midpoint"`
+	LensInputs     bool  `json:"lens_inputs,omitempty" doc:"Approve the growth-quality lens inputs: the lens uses them from now on"`
+}
+
+// LensDraft is the analyst's draft of the growth-quality lens inputs. The
+// investor approves it with ApproveInput.LensInputs; hard numbers (debt, cash,
+// capex, shares, income) are never drafted, they come from filings.
+type LensDraft struct {
+	Peers                []engine.LensPeer `json:"peers" doc:"3 to 5 direct competitors with their revenue growth, or empty when not found"`
+	NormalizedNetIncome  decimal.Decimal   `json:"normalized_net_income"`
+	UnusualItems         decimal.Decimal   `json:"unusual_items"`
+	SBC                  decimal.Decimal   `json:"sbc"`
+	GrossMargin          decimal.Decimal   `json:"gross_margin"`
+	ForwardEPS           decimal.Decimal   `json:"forward_eps"`
+	EPSGrowth35Y         *decimal.Decimal  `json:"eps_growth_3_5y,omitempty" doc:"Consensus 3 to 5 year EPS growth; omitted when no multi-year estimate exists"`
+	ForwardRevenueNTM    *decimal.Decimal  `json:"forward_revenue_ntm,omitempty"`
+	OrganicGrowth        decimal.Decimal   `json:"organic_growth"`
+	AcquiredRevenueShare decimal.Decimal   `json:"acquired_revenue_share"`
+	GrowthCapex          *decimal.Decimal  `json:"growth_capex,omitempty"`
+	DebtPurpose          string            `json:"debt_purpose" enum:"growth,buybacks,dividends,losses"`
+	Source               string            `json:"source" doc:"Where every number comes from"`
+	AsOf                 string            `json:"as_of,omitempty" doc:"YYYY-MM-DD; defaults to the approval date"`
+	PeriodEnd            string            `json:"period_end" doc:"YYYY-MM-DD end of the latest reported quarter the inputs cover"`
+}
+
+// Inputs converts the draft to lens inputs; now fills an empty as_of.
+func (l LensDraft) Inputs(now time.Time) (engine.AnalystInputs, error) {
+	asOf := now
+	if l.AsOf != "" {
+		t, err := time.Parse("2006-01-02", l.AsOf)
+		if err != nil {
+			return engine.AnalystInputs{}, fmt.Errorf("lens as_of must be YYYY-MM-DD")
+		}
+		asOf = t
+	}
+	pe, err := time.Parse("2006-01-02", l.PeriodEnd)
+	if err != nil {
+		return engine.AnalystInputs{}, fmt.Errorf("lens period_end must be YYYY-MM-DD")
+	}
+	return engine.AnalystInputs{
+		Peers: l.Peers, NormalizedNetIncome: l.NormalizedNetIncome, UnusualItems: l.UnusualItems, SBC: l.SBC,
+		GrossMargin: l.GrossMargin, ForwardEPS: l.ForwardEPS, EPSGrowth35Y: l.EPSGrowth35Y, ForwardRevenueNTM: l.ForwardRevenueNTM,
+		OrganicGrowth: l.OrganicGrowth, AcquiredRevenueShare: l.AcquiredRevenueShare, GrowthCapex: l.GrowthCapex,
+		DebtPurpose: l.DebtPurpose, Source: l.Source, AsOf: asOf, PeriodEnd: pe,
+	}, nil
 }
