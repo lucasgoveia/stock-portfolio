@@ -244,6 +244,9 @@ func (s *Server) registerTools() {
 		})
 	s.registerCompute()
 	s.registerSubmit()
+	if s.d.Lens != nil {
+		s.registerLensSubmit()
+	}
 }
 
 func jsonString(v any) (string, error) {
