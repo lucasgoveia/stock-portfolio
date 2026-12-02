@@ -160,10 +160,23 @@ func (s *Server) verifyCNPJ(ctx context.Context, cnpj string) (marketdata.Regist
 	if err != nil {
 		return marketdata.RegisterEntry{}, fmt.Errorf("could not load the CVM register (cad_cia_aberta): %w", err)
 	}
-	for _, e := range reg {
-		if e.CNPJ == formatted {
-			return e, nil
+	// The register can hold several rows for one CNPJ (an old registration
+	// that was cancelled and the current one): prefer the active row.
+	var found *marketdata.RegisterEntry
+	for i := range reg {
+		e := &reg[i]
+		if e.CNPJ != formatted {
+			continue
 		}
+		if strings.EqualFold(e.Situation, "ATIVO") {
+			return *e, nil
+		}
+		if found == nil {
+			found = e
+		}
+	}
+	if found != nil {
+		return *found, nil
 	}
 	return marketdata.RegisterEntry{}, fmt.Errorf("CNPJ %s has valid check digits but is not in the CVM register of listed companies (cad_cia_aberta); it may be a fund, an unlisted company or a wrong number", formatted)
 }

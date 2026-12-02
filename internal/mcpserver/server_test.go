@@ -80,6 +80,7 @@ type fakeBR struct{ registers int }
 func (f *fakeBR) Register(context.Context) ([]marketdata.RegisterEntry, error) {
 	f.registers++
 	return []marketdata.RegisterEntry{
+		{CNPJ: cnpjRADL, Name: "RAIA DROGASIL S.A. (old)", Situation: "CANCELADA"}, // old row first: lookup must prefer ATIVO
 		{CNPJ: cnpjRADL, Name: "RAIA DROGASIL S.A.", Situation: "ATIVO", IssuerSituation: "FASE OPERACIONAL"},
 		{CNPJ: cnpjWEG, Name: "WEG S.A.", Situation: "ATIVO", IssuerSituation: "FASE OPERACIONAL"},
 	}, nil
