@@ -121,14 +121,10 @@ func userPrompt(in Inputs) string {
 // capmText renders the CAPM breakdown, all rates as fractions like discount_rate.
 func capmText(c *capm.CostOfEquity) string {
 	if c == nil {
-		return "Not available: the asset has no stored beta or its market no risk-free rate. Choose a discount rate and justify it.\n"
+		return "Not available: the asset has no stored beta. Choose a discount rate and justify it.\n"
 	}
-	floor := ""
-	if c.Floored {
-		floor = fmt.Sprintf(" The CAPM result was below the floor, so the rate is risk-free + %s minimum premium.", c.MinPremium)
-	}
-	return fmt.Sprintf("Cost of equity %s = risk-free %s (as of %s) + adjusted beta %s x equity risk premium %s. Adjusted beta = 0.67 x raw beta %s (%s weekly, as of %s) + 0.33.%s\n",
-		c.Rate, c.RiskFree, c.RiskFreeDate, c.AdjBeta, c.ERP, c.RawBeta, c.BetaIndex, c.BetaDate, floor)
+	return fmt.Sprintf("Cost of equity %s = adjusted beta %s x equity risk premium %s. Adjusted beta = 0.67 x raw beta %s (%s weekly, as of %s) + 0.33. There is no risk-free rate in it and no floor: the policy rate (Selic, T-bond) is deliberately left out, so do not add one.\n",
+		c.Rate, c.AdjBeta, c.ERP, c.RawBeta, c.BetaIndex, c.BetaDate)
 }
 
 // rulesLensCommon describe the optional growth-quality lens draft, shared by both modes.

@@ -28,8 +28,7 @@ const pct1 = (fraction: string): string => `${(Number(fraction) * 100).toFixed(1
 /** One line that explains where a CAPM discount rate comes from. */
 export function capmHint(c: CostOfEquity): string {
   const rate = pct1(c.rate)
-  if (c.floored) return `CAPM floor: risk-free ${pct1(c.risk_free)} + ${pct1(c.min_premium)} = ${rate}`
-  return `CAPM: ${pct1(c.risk_free)} + ${Number(c.adj_beta).toFixed(2)} × ${pct1(c.erp)} = ${rate}`
+  return `CAPM: ${Number(c.adj_beta).toFixed(2)} × ${pct1(c.erp)} = ${rate}`
 }
 
 /** Editor state: every rate as a percent string, as typed. */

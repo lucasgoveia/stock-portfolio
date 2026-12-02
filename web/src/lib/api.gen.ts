@@ -1955,8 +1955,6 @@ export interface components {
             erp_b3: string;
             /** @description Equity risk premium for US stocks (fraction) */
             erp_us: string;
-            /** @description Lowest premium of the cost of equity over the risk-free rate (fraction) */
-            min_equity_premium: string;
         };
         Candidate: {
             /** Format: int64 */
@@ -2053,16 +2051,9 @@ export interface components {
             beta_index: string;
             /** @description Equity risk premium */
             erp: string;
-            /** @description True when the floor rf + min premium set the rate */
-            floored: boolean;
-            /** @description Floor of the premium over the risk-free rate */
-            min_premium: string;
             /** @description Cost of equity, annual fraction */
             rate: string;
             raw_beta: string;
-            risk_free: string;
-            /** @description Date of the risk-free observation */
-            risk_free_date: string;
         };
         DCFBase: {
             /** @description Year-0 base the margins apply to; the net income when earnings are modeled directly (margin 1) */

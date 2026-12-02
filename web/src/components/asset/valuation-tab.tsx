@@ -397,8 +397,8 @@ function DCFEditor({
 
       <p className="text-muted-foreground mt-2 text-xs">
         {capm
-          ? `Discount rate default. ${capmHint(capm)} (risk-free as of ${capm.risk_free_date}, beta of ${Number(capm.raw_beta).toFixed(2)} vs ${capm.beta_index}). Type any rate you prefer.`
-          : `Discount rate defaults to ${fallbackDiscount(currency)}%: no beta or risk-free rate is stored for this asset yet.`}
+          ? `Discount rate default. ${capmHint(capm)} (beta of ${Number(capm.raw_beta).toFixed(2)} vs ${capm.beta_index}). Type any rate you prefer.`
+          : `Discount rate defaults to ${fallbackDiscount(currency)}%: no beta is stored for this asset yet.`}
       </p>
 
       <BasisTable scenarios={d.scenarios} hints={hints} onChange={setScenario} />

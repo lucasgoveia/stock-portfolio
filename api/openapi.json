@@ -1003,16 +1003,11 @@
           "erp_us": {
             "description": "Equity risk premium for US stocks (fraction)",
             "type": "string"
-          },
-          "min_equity_premium": {
-            "description": "Lowest premium of the cost of equity over the risk-free rate (fraction)",
-            "type": "string"
           }
         },
         "required": [
           "erp_us",
-          "erp_b3",
-          "min_equity_premium"
+          "erp_b3"
         ],
         "type": "object"
       },
@@ -1351,40 +1346,21 @@
             "description": "Equity risk premium",
             "type": "string"
           },
-          "floored": {
-            "description": "True when the floor rf + min premium set the rate",
-            "type": "boolean"
-          },
-          "min_premium": {
-            "description": "Floor of the premium over the risk-free rate",
-            "type": "string"
-          },
           "rate": {
             "description": "Cost of equity, annual fraction",
             "type": "string"
           },
           "raw_beta": {
             "type": "string"
-          },
-          "risk_free": {
-            "type": "string"
-          },
-          "risk_free_date": {
-            "description": "Date of the risk-free observation",
-            "type": "string"
           }
         },
         "required": [
           "rate",
-          "risk_free",
-          "risk_free_date",
           "raw_beta",
           "adj_beta",
           "beta_date",
           "beta_index",
-          "erp",
-          "min_premium",
-          "floored"
+          "erp"
         ],
         "type": "object"
       },

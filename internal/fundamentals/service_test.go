@@ -443,7 +443,7 @@ func (f fakeCAPM) ForAsset(context.Context, db.Asset) (capm.CostOfEquity, bool, 
 	if f.rate == "" {
 		return capm.CostOfEquity{}, false, nil
 	}
-	return capm.CostOfEquity{Rate: money.New(dec(f.rate)), RiskFreeDate: "2026-11-17"}, true, nil
+	return capm.CostOfEquity{Rate: money.New(dec(f.rate))}, true, nil
 }
 
 func TestReverseDCFDiscountRateSource(t *testing.T) {
@@ -472,7 +472,7 @@ func TestReverseDCFDiscountRateSource(t *testing.T) {
 	}
 	e.svc.UseCAPM(fakeCAPM{rate: "0.0770"})
 	r, p := rd(Params{})
-	if r.DiscountSource != "capm" || !r.DiscountRate.Equal(dec("0.077")) || p.CAPM == nil || p.CAPM.RiskFreeDate != "2026-11-17" {
+	if r.DiscountSource != "capm" || !r.DiscountRate.Equal(dec("0.077")) || p.CAPM == nil {
 		t.Fatalf("capm: %+v capm=%v", r, p.CAPM)
 	}
 	// An explicit rate in the request wins.

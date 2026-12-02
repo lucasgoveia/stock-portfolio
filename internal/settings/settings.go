@@ -148,16 +148,15 @@ type MCP struct {
 }
 
 // CAPMInputs holds the CAPM inputs of the default discount rate (spec §5):
-// cost of equity = rf + adjusted beta x ERP, never below rf + MinEquityPremium.
+// cost of equity = adjusted beta x ERP (no risk-free base, no floor).
 type CAPMInputs struct {
-	ERPUS            Dec `json:"erp_us" doc:"Equity risk premium for US stocks (fraction)"`
-	ERPB3            Dec `json:"erp_b3" doc:"Equity risk premium for B3 stocks (fraction)"`
-	MinEquityPremium Dec `json:"min_equity_premium" doc:"Lowest premium of the cost of equity over the risk-free rate (fraction)"`
+	ERPUS Dec `json:"erp_us" doc:"Equity risk premium for US stocks (fraction)"`
+	ERPB3 Dec `json:"erp_b3" doc:"Equity risk premium for B3 stocks (fraction)"`
 }
 
-// DefaultValuation returns the defaults: 5% ERP in both markets, 3% floor.
+// DefaultValuation returns the defaults: 5% ERP for US, 2.5% for B3.
 func DefaultValuation() CAPMInputs {
-	return CAPMInputs{ERPUS: d("0.05"), ERPB3: d("0.025"), MinEquityPremium: d("0.03")}
+	return CAPMInputs{ERPUS: d("0.05"), ERPB3: d("0.025")}
 }
 
 // Validate checks ranges.
@@ -165,7 +164,6 @@ func (v CAPMInputs) Validate() error {
 	var c check
 	c.frac("erp_us", v.ERPUS, false)
 	c.frac("erp_b3", v.ERPB3, false)
-	c.frac("min_equity_premium", v.MinEquityPremium, false)
 	return c.err()
 }
 

@@ -119,19 +119,13 @@ const VALUATION_FIELDS: FieldDef[] = [
     key: 'erp_us',
     label: 'Equity risk premium, US',
     kind: 'percent',
-    hint: 'Expected stock market return over the effective federal funds rate.',
+    hint: 'Required return per unit of beta (rate = adjusted beta x this). There is no risk-free base.',
   },
   {
     key: 'erp_b3',
     label: 'Equity risk premium, B3',
     kind: 'percent',
-    hint: 'Expected B3 return over the Selic target rate.',
-  },
-  {
-    key: 'min_equity_premium',
-    label: 'Minimum premium over risk-free',
-    kind: 'percent',
-    hint: 'Floor of the cost of equity: risk-free rate + this. Defensive stocks with a low beta land here.',
+    hint: 'Required return per unit of beta (rate = adjusted beta x this). Selic is not added.',
   },
 ]
 

@@ -38,17 +38,13 @@ func TestUserPromptCostOfEquity(t *testing.T) {
 		t.Errorf("missing-CAPM section:\n%s", p)
 	}
 	in.CAPM = &capm.CostOfEquity{
-		Rate: md("0.1307"), RiskFree: md("0.0412"), RiskFreeDate: "2026-11-17", RawBeta: md("2.18"), AdjBeta: md("1.7906"),
-		BetaDate: "2026-11-18", BetaIndex: "SP500", ERP: md("0.05"), MinPremium: md("0.03"),
+		Rate: md("0.0895"), RawBeta: md("2.18"), AdjBeta: md("1.7906"),
+		BetaDate: "2026-11-18", BetaIndex: "SP500", ERP: md("0.05"),
 	}
 	p := userPrompt(in)
-	for _, want := range []string{"Cost of equity 0.1307 = risk-free 0.0412 (as of 2026-11-17) + adjusted beta 1.7906 x equity risk premium 0.05", "raw beta 2.18"} {
+	for _, want := range []string{"Cost of equity 0.0895 = adjusted beta 1.7906 x equity risk premium 0.05", "raw beta 2.18"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("%q missing from:\n%s", want, p)
 		}
-	}
-	in.CAPM.Floored = true
-	if p := userPrompt(in); !strings.Contains(p, "below the floor") {
-		t.Errorf("floored note missing:\n%s", p)
 	}
 }
