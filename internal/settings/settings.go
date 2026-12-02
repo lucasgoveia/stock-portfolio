@@ -539,7 +539,7 @@ func (s *Service) Params(ctx context.Context) (engine.Params, error) {
 	if err != nil {
 		return engine.Params{}, err
 	}
-	return engine.Params{
+	p := engine.Params{
 		Weights: engine.DefaultWeights(),
 		RawBase: a.RawBase.Decimal, RawSlope: a.RawSlope.Decimal, ClampMin: a.ClampMin.Decimal, ClampMax: a.ClampMax.Decimal,
 		BandLowerMult: a.BandLowerMult.Decimal, BandUpperMult: a.BandUpperMult.Decimal, BandUpperCap: a.BandUpperCap.Decimal,
@@ -553,7 +553,14 @@ func (s *Service) Params(ctx context.Context) (engine.Params, error) {
 		BetterScoreDelta: a.BetterScoreDelta.Decimal, BetterUpsideDelta: a.BetterUpsideDelta.Decimal,
 		TacticalMaxLoss: t.MaxLoss.Decimal, TacticalMinSize: t.MinSize.Decimal, TacticalMaxSize: t.MaxSize.Decimal,
 		TacticalMaxOpen: t.MaxOpen,
-	}, nil
+	}
+	d := engine.DefaultParams()
+	// The growth-quality lens thresholds are not user settings yet: keep the defaults.
+	p.MarketShareWatchBand, p.EarningsQualityPass, p.EarningsQualityWatch = d.MarketShareWatchBand, d.EarningsQualityPass, d.EarningsQualityWatch
+	p.DilutionPass, p.DilutionWatch, p.SBCMaxRevenue, p.DebtMaxOwnerFCFMultiple = d.DilutionPass, d.DilutionWatch, d.SBCMaxRevenue, d.DebtMaxOwnerFCFMultiple
+	p.PEGLimit, p.PEGPremiumLimit, p.BetMinOrganicGrowth, p.BetMinGrossMargin = d.PEGLimit, d.PEGPremiumLimit, d.BetMinOrganicGrowth, d.BetMinGrossMargin
+	p.BetMaxFwdPSPerGrowth, p.LensAvoidMargin, p.LensStaleDays, p.LensCoreMinPositiveYears = d.BetMaxFwdPSPerGrowth, d.LensAvoidMargin, d.LensStaleDays, d.LensCoreMinPositiveYears
+	return p, nil
 }
 
 // TaxParams returns the B3 tax rules.

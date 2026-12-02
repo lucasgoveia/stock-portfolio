@@ -59,6 +59,23 @@ type Params struct {
 	TacticalMinSize decimal.Decimal // 1%
 	TacticalMaxSize decimal.Decimal // 2%
 	TacticalMaxOpen int             // 3; a 4th open tactical position warns
+
+	// Growth-quality lens (EvaluateLens). Percentages are fractions.
+	MarketShareWatchBand     decimal.Decimal // 0.02: growth up to 2 points below the peer median is watch
+	EarningsQualityPass      decimal.Decimal // 0.10: GAAP/normalized gap and unusual-items share at or under pass
+	EarningsQualityWatch     decimal.Decimal // 0.25: at or under watch, above fails
+	DilutionPass             decimal.Decimal // 0.01: annualized 3-year diluted share growth at or under passes
+	DilutionWatch            decimal.Decimal // 0.03: at or under watches, above fails
+	SBCMaxRevenue            decimal.Decimal // 0.15: stock-based compensation above this share of revenue fails
+	DebtMaxOwnerFCFMultiple  decimal.Decimal // 3: good debt is at most this multiple of owner free cash flow
+	PEGLimit                 decimal.Decimal // 1.0
+	PEGPremiumLimit          decimal.Decimal // 1.1: PEG limit when the investor flagged "pay a premium"
+	BetMinOrganicGrowth      decimal.Decimal // 0.10
+	BetMinGrossMargin        decimal.Decimal // 0.40
+	BetMaxFwdPSPerGrowth     decimal.Decimal // 0.4: forward P/S divided by organic growth in percent
+	LensAvoidMargin          decimal.Decimal // 0.30: valuation more than 30% over its limit is Avoid
+	LensStaleDays            int             // 120
+	LensCoreMinPositiveYears int             // 3: fewer positive GAAP years suggests the tactical sleeve
 }
 
 // DefaultParams returns the spec defaults.
@@ -103,5 +120,21 @@ func DefaultParams() Params {
 		TacticalMinSize: mustDec("0.01"),
 		TacticalMaxSize: mustDec("0.02"),
 		TacticalMaxOpen: 3,
+
+		MarketShareWatchBand:     mustDec("0.02"),
+		EarningsQualityPass:      mustDec("0.10"),
+		EarningsQualityWatch:     mustDec("0.25"),
+		DilutionPass:             mustDec("0.01"),
+		DilutionWatch:            mustDec("0.03"),
+		SBCMaxRevenue:            mustDec("0.15"),
+		DebtMaxOwnerFCFMultiple:  mustDec("3"),
+		PEGLimit:                 mustDec("1.0"),
+		PEGPremiumLimit:          mustDec("1.1"),
+		BetMinOrganicGrowth:      mustDec("0.10"),
+		BetMinGrossMargin:        mustDec("0.40"),
+		BetMaxFwdPSPerGrowth:     mustDec("0.4"),
+		LensAvoidMargin:          mustDec("0.30"),
+		LensStaleDays:            120,
+		LensCoreMinPositiveYears: 3,
 	}
 }

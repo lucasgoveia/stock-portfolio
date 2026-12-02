@@ -18,6 +18,10 @@ type GateInput struct {
 	Price          decimal.Decimal
 	ActiveCatalyst bool // non-expired research note flagged opportunity
 	Now            time.Time
+	// Lens is the growth-quality lens result. Nil or not evaluated never
+	// blocks; an evaluated result must be buy_zone for the gate to pass. The
+	// lens can block a buy but never grants one.
+	Lens *LensResult
 }
 
 // GateResult reports each check individually for the UI checklist.
@@ -37,6 +41,8 @@ type GateResult struct {
 	Upside         decimal.Decimal `json:"upside"`           // (FV-price)/price, 0 when no fair value
 	Tolerance      decimal.Decimal `json:"tolerance"`        // how far above fair value the price may be (0 for tactical entries)
 	BuyUpTo        decimal.Decimal `json:"buy_up_to"`        // FV x (1 + tolerance): highest price that passes, 0 when no fair value
+	LensEvaluated  bool            `json:"lens_evaluated"`   // the lens produced a verdict (otherwise it does not block)
+	LensOK         bool            `json:"lens_ok"`          // lens verdict is buy_zone
 }
 
 // EvaluateGate runs the buy gate (spec §8.1, §10.1) and the opportunity test
@@ -73,7 +79,11 @@ func (p Params) EvaluateGate(in GateInput) (GateResult, error) {
 			r.Upside = fv.Sub(in.Price).Div(in.Price)
 		}
 	}
-	r.Passed = r.ScoreOK && r.ThesisOK && r.FairValueFresh && r.PriceOK
+	if in.Lens != nil && in.Lens.Status == LensStatusEvaluated {
+		r.LensEvaluated = true
+		r.LensOK = in.Lens.Verdict == LensBuyZone
+	}
+	r.Passed = r.ScoreOK && r.ThesisOK && r.FairValueFresh && r.PriceOK && (!r.LensEvaluated || r.LensOK)
 	r.Opportunity = r.Passed && (r.DeepDiscount || in.ActiveCatalyst)
 	r.CatalystOnly = r.Opportunity && !r.DeepDiscount
 	return r, nil

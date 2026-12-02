@@ -2108,6 +2108,12 @@
           "fair_value_set": {
             "type": "boolean"
           },
+          "lens_evaluated": {
+            "type": "boolean"
+          },
+          "lens_ok": {
+            "type": "boolean"
+          },
           "opportunity": {
             "type": "boolean"
           },
@@ -2147,7 +2153,9 @@
           "discount",
           "upside",
           "tolerance",
-          "buy_up_to"
+          "buy_up_to",
+          "lens_evaluated",
+          "lens_ok"
         ],
         "type": "object"
       },
