@@ -44,10 +44,17 @@ func (s *Service) Promote(ctx context.Context, assetID int64) (db.Asset, error) 
 	if err != nil {
 		return db.Asset{}, err
 	}
-	g, err := p.EvaluateGate(engine.GateInput{
+	in := engine.GateInput{
 		Ratings: *x.factors, ThesisBroken: x.ThesisStatus == thesis.StatusBroken, FairValue: x.FairValue, FairValueDate: x.fvDate,
 		Price: *x.Price, Now: s.d.Now(),
-	})
+	}
+	if s.d.Lens != nil {
+		// Judged on the core track, the one the asset would move to.
+		if ev, lerr := s.d.Lens.CurrentAs(ctx, assetID, assets.SleeveCore); lerr == nil {
+			in.Lens = &ev.Result
+		}
+	}
+	g, err := p.EvaluateGate(in)
 	if err != nil {
 		return db.Asset{}, fmt.Errorf("%w: %v", ErrValidation, err)
 	}

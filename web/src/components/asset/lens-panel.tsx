@@ -6,6 +6,7 @@ import { ErrorBlock, LoadingBlock } from '@/components/query-state'
 import { Button } from '@/components/ui/button'
 import { api, errorMessage, unwrap, type Schemas } from '@/lib/api'
 import { humanize } from '@/lib/format'
+import { qk } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
 type Step = Schemas['LensStep']
@@ -61,6 +62,14 @@ export function LensPanel({ assetId }: { assetId: number }) {
     },
     onError: (e) => toast.error(errorMessage(e)),
   })
+  const premium = useMutation({
+    mutationFn: (v: boolean) => unwrap(api.PATCH('/api/assets/{id}', { params: { path: { id: assetId } }, body: { premium: v } })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['asset', assetId, 'lens'] })
+      void qc.invalidateQueries({ queryKey: qk.portfolio })
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
   const r = lens.data?.result
   return (
     <Panel
@@ -105,6 +114,17 @@ export function LensPanel({ assetId }: { assetId: number }) {
             {r.forward_pe ? ` · Forward P/E ${r.forward_pe}` : ''}
           </p>
         </div>
+      )}
+      {r?.track === 'core' && (
+        <label className="mt-3 flex items-center gap-2 border-t pt-3 text-sm">
+          <input
+            type="checkbox"
+            checked={lens.data?.premium ?? false}
+            disabled={premium.isPending}
+            onChange={(e) => premium.mutate(e.target.checked)}
+          />
+          Pay a premium for this company (PEG limit 1.1 instead of 1.0)
+        </label>
       )}
     </Panel>
   )

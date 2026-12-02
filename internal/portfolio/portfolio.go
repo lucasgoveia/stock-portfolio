@@ -68,6 +68,7 @@ type Deps struct {
 // LensSource evaluates the growth-quality lens of an asset (internal/lens).
 type LensSource interface {
 	Current(ctx context.Context, assetID int64) (lens.Evaluation, error)
+	CurrentAs(ctx context.Context, assetID int64, sleeve string) (lens.Evaluation, error)
 }
 
 // ParamsSource supplies the editable rule parameters (internal/settings).

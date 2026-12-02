@@ -196,12 +196,18 @@ func (s *Service) ListInputs(ctx context.Context, assetID int64) ([]InputsVersio
 
 // Current evaluates the lens now without recording it.
 func (s *Service) Current(ctx context.Context, assetID int64) (Evaluation, error) {
-	return s.evaluate(ctx, assetID, false)
+	return s.evaluate(ctx, assetID, false, "")
+}
+
+// CurrentAs evaluates the lens as if the asset were on the given sleeve, for
+// example core before promoting a tactical asset. Nothing is recorded.
+func (s *Service) CurrentAs(ctx context.Context, assetID int64, sleeve string) (Evaluation, error) {
+	return s.evaluate(ctx, assetID, false, sleeve)
 }
 
 // Record evaluates the lens now and keeps the result in the asset's history.
 func (s *Service) Record(ctx context.Context, assetID int64) (Evaluation, error) {
-	return s.evaluate(ctx, assetID, true)
+	return s.evaluate(ctx, assetID, true, "")
 }
 
 // History returns the recorded evaluations, newest first.
@@ -229,10 +235,13 @@ func (s *Service) History(ctx context.Context, assetID int64) ([]Evaluation, err
 	return out, nil
 }
 
-func (s *Service) evaluate(ctx context.Context, assetID int64, record bool) (Evaluation, error) {
+func (s *Service) evaluate(ctx context.Context, assetID int64, record bool, sleeve string) (Evaluation, error) {
 	a, err := s.assets.Get(ctx, assetID)
 	if err != nil {
 		return Evaluation{}, err
+	}
+	if sleeve != "" {
+		a.Sleeve = sleeve
 	}
 	p, err := s.params(ctx)
 	if err != nil {

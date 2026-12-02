@@ -8,6 +8,8 @@ import (
 
 	"github.com/lucasgoveia/stock-portfolio/internal/alerts"
 	"github.com/lucasgoveia/stock-portfolio/internal/assets"
+	"github.com/lucasgoveia/stock-portfolio/internal/engine"
+	"github.com/lucasgoveia/stock-portfolio/internal/lens"
 	"github.com/lucasgoveia/stock-portfolio/internal/research"
 	"github.com/lucasgoveia/stock-portfolio/internal/tactical"
 	"github.com/lucasgoveia/stock-portfolio/internal/thesis"
@@ -109,6 +111,17 @@ func TestTacticalLifecycle(t *testing.T) {
 	if _, err := e.svc.d.Thesis.SetStatus(ctx, itub, thesis.StatusUnderReview); err != nil {
 		t.Fatal(err)
 	}
+	// A lens that is not buy-zone on the core track blocks the promotion;
+	// buy-zone (or not evaluated) lets it through.
+	fake := &fakeLens{verdict: engine.LensHold}
+	e.svc.d.Lens = fake
+	if _, err := e.svc.Promote(ctx, itub); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "growth-quality lens") {
+		t.Fatalf("promote with hold lens: %v", err)
+	}
+	if fake.sleeve != assets.SleeveCore {
+		t.Fatalf("lens judged on %q, want core", fake.sleeve)
+	}
+	fake.verdict = engine.LensBuyZone
 	a, err := e.svc.Promote(ctx, itub)
 	if err != nil || a.Sleeve != assets.SleeveCore {
 		t.Fatalf("promote: %+v %v", a, err)
@@ -178,4 +191,21 @@ func TestCatalystNoteProtected(t *testing.T) {
 	if err := e.research.Delete(ctx, note.ID); !errors.Is(err, research.ErrValidation) {
 		t.Fatalf("deleting the catalyst note: %v", err)
 	}
+}
+
+// fakeLens returns a fixed verdict and records the sleeve it was asked for.
+type fakeLens struct {
+	verdict string
+	sleeve  string
+}
+
+func (f *fakeLens) result() lens.Evaluation {
+	return lens.Evaluation{Result: engine.LensResult{Status: engine.LensStatusEvaluated, Verdict: f.verdict}}
+}
+
+func (f *fakeLens) Current(context.Context, int64) (lens.Evaluation, error) { return f.result(), nil }
+
+func (f *fakeLens) CurrentAs(_ context.Context, _ int64, sleeve string) (lens.Evaluation, error) {
+	f.sleeve = sleeve
+	return f.result(), nil
 }
