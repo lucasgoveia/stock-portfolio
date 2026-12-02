@@ -18,6 +18,7 @@ import {
   type ScenarioDraft,
   type ScenarioName,
 } from '@/components/asset/dcf-draft'
+import { LensPanel } from '@/components/asset/lens-panel'
 import { Panel } from '@/components/asset/panel'
 import { Field, FormError, NativeSelect } from '@/components/form'
 import { ErrorBlock, LoadingBlock } from '@/components/query-state'
@@ -56,6 +57,7 @@ export function ValuationTab({ assetId, currency, price }: { assetId: number; cu
   }
   return (
     <div className="space-y-4">
+      <LensPanel assetId={assetId} />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Panel title="Fair value versions">
           {versions.isPending ? (

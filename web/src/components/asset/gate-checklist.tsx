@@ -9,7 +9,7 @@ type Gate = Schemas['GateResult']
 /** The buy gate (spec 8.1): every check must pass before a buy is suggested. */
 function gateChecks(g: Gate, thesisStatus?: string): { label: string; ok: boolean; detail?: string }[] {
   const tolerance = Number(g.tolerance)
-  return [
+  const checks = [
     { label: 'Score at least 2.5', ok: g.score_ok, detail: Number(g.score) ? Number(g.score).toFixed(2) : 'not rated' },
     { label: 'Thesis not broken', ok: g.thesis_ok, detail: thesisStatus ? thesisStatus.replace('_', ' ') : 'no thesis' },
     { label: 'Fair value set', ok: g.fair_value_set },
@@ -24,6 +24,9 @@ function gateChecks(g: Gate, thesisStatus?: string): { label: string; ok: boolea
           }; buy up to ${Number(g.buy_up_to).toFixed(2)}`,
     },
   ]
+  // Fifth check (growth-quality lens): shown only when evaluated; not evaluated never blocks.
+  if (g.lens_evaluated) checks.push({ label: 'Growth-quality lens in the buy zone', ok: g.lens_ok, detail: undefined })
+  return checks
 }
 
 export function GateChecklist({ gate, error, thesisStatus }: { gate?: Gate; error?: string; thesisStatus?: string }) {

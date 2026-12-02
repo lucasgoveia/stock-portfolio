@@ -365,6 +365,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{id}/lens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Growth-quality lens result of an asset now (not recorded); a BDR is judged on its underlying */
+        get: operations["getLens"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{id}/lens/evaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Evaluate the lens and keep the result in the asset's history */
+        post: operations["evaluateLens"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{id}/lens/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recorded lens results, newest first */
+        get: operations["listLensHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{id}/lens/inputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Analyst inputs versions of the lens, newest first */
+        get: operations["listLensInputs"];
+        put?: never;
+        /** Store analyst-researched lens inputs as a draft; they are used only after approval */
+        post: operations["createLensInputsDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{id}/notes": {
         parameters: {
             query?: never;
@@ -1039,6 +1108,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/lens/inputs/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a draft so the lens uses it */
+        post: operations["approveLensInputs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lens/inputs/{id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discard a draft */
+        post: operations["discardLensInputs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mcp/setup": {
         parameters: {
             query?: never;
@@ -1643,6 +1746,25 @@ export interface components {
             /** @description BRL */
             amount: string;
         };
+        AnalystInputs: {
+            acquired_revenue_share: string;
+            /** Format: date-time */
+            as_of: string;
+            debt_purpose: string;
+            eps_growth_3_5y?: string;
+            forward_eps: string;
+            forward_revenue_ntm?: string;
+            gross_margin: string;
+            growth_capex?: string;
+            normalized_net_income: string;
+            organic_growth: string;
+            peers: components["schemas"]["LensPeer"][] | null;
+            /** Format: date-time */
+            period_end: string;
+            sbc: string;
+            source: string;
+            unusual_items: string;
+        };
         AnalystRun: {
             approvals: components["schemas"]["Approvals"];
             /** Format: int64 */
@@ -1731,6 +1853,8 @@ export interface components {
             /** @enum {string} */
             market: "B3" | "US";
             name: string;
+            /** @description Investor flag: growth-quality lens PEG limit is 1.1 instead of 1.0 */
+            premium: boolean;
             /** @enum {string} */
             sleeve: "core" | "tactical";
             /** @enum {string} */
@@ -1777,6 +1901,8 @@ export interface components {
             /** @description Empty string clears */
             cnpj?: string;
             name?: string;
+            /** @description Growth-quality lens: pay a premium (PEG limit 1.1 instead of 1.0) */
+            premium?: boolean;
             sleeve?: string;
             /**
              * Format: int64
@@ -2011,6 +2137,19 @@ export interface components {
             /** @description Human-readable error message */
             error: string;
         };
+        Evaluation: {
+            /** Format: int64 */
+            asset_id: number;
+            evaluated_at: string;
+            /** Format: int64 */
+            inputs_id?: number;
+            /** Format: int64 */
+            inputs_version?: number;
+            premium: boolean;
+            result: components["schemas"]["LensResult"];
+            /** Format: int64 */
+            source_asset_id: number;
+        };
         Expectations: {
             /**
              * Format: int64
@@ -2163,6 +2302,8 @@ export interface components {
             discount: string;
             fair_value_fresh: boolean;
             fair_value_set: boolean;
+            lens_evaluated: boolean;
+            lens_ok: boolean;
             opportunity: boolean;
             passed: boolean;
             price_ok: boolean;
@@ -2276,6 +2417,19 @@ export interface components {
             thesis?: components["schemas"]["ThesisInput"];
             ticker: string;
         };
+        InputsVersion: {
+            approved_at?: string;
+            /** Format: int64 */
+            asset_id: number;
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            inputs: components["schemas"]["AnalystInputs"];
+            /** @enum {string} */
+            status: "draft" | "approved" | "discarded";
+            /** Format: int64 */
+            version: number;
+        };
         Instrument: {
             currency: string;
             /** Format: int64 */
@@ -2296,6 +2450,47 @@ export interface components {
             label: string;
             name: string;
             source: string;
+        };
+        LensHints: {
+            qualifies_for_premium: boolean;
+            suggest_tactical: boolean;
+        };
+        LensPeer: {
+            growth_2y: string;
+            growth_4q: string;
+            name: string;
+        };
+        LensResult: {
+            debt_class?: string;
+            forward_pe?: string;
+            hints: components["schemas"]["LensHints"];
+            maintenance_capex_estimated: boolean;
+            owner_fcf: string;
+            peg?: string;
+            reason?: string;
+            reported_fcf: string;
+            stale: boolean;
+            status: string;
+            steps: components["schemas"]["LensStep"][] | null;
+            track: string;
+            valuation: components["schemas"]["LensValuation"];
+            verdict?: string;
+        };
+        LensStep: {
+            name: string;
+            numbers?: {
+                [key: string]: string;
+            };
+            reason: string;
+            result: string;
+        };
+        LensValuation: {
+            kind: string;
+            limit: string;
+            overshoot?: string;
+            reason: string;
+            result: string;
+            value?: string;
         };
         MCP: {
             /**
@@ -2477,6 +2672,7 @@ export interface components {
             group_weight: string;
             kind: string;
             last_sell?: string;
+            lens?: components["schemas"]["LensResult"];
             market: string;
             overvalued: boolean;
             price: string | null;
@@ -3914,6 +4110,170 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FundamentalsPanel"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getLens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Resource id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evaluation"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    evaluateLens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Resource id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evaluation"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listLensHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Resource id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evaluation"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listLensInputs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Resource id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InputsVersion"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createLensInputsDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Resource id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalystInputs"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InputsVersion"];
                 };
             };
             /** @description Error */
@@ -5545,6 +5905,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    approveLensInputs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Resource id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InputsVersion"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    discardLensInputs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Resource id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InputsVersion"];
                 };
             };
             /** @description Error */
