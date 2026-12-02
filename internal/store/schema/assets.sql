@@ -17,6 +17,8 @@ CREATE TABLE assets (
     -- share (decimal text, empty when not linked).
     underlying_asset_id INTEGER REFERENCES assets (id),
     bdr_ratio  TEXT NOT NULL DEFAULT '',
+    -- Investor flag: pay a premium (PEG limit 1.1 instead of 1.0). Never set by the system.
+    premium    INTEGER NOT NULL DEFAULT 0 CHECK (premium IN (0, 1)),
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     UNIQUE (market, ticker)

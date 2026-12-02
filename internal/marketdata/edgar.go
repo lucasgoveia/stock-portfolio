@@ -250,6 +250,7 @@ func (d *edgarDoc) pickCurrency(ns string) string {
 // edgarConcepts lists the ordered concept fallbacks of one taxonomy.
 type edgarConcepts struct {
 	revenue, ebit, netIncome, eps, sharesDil, ocf, capex, da, dps []string
+	pretax, sbc, interest                                         []string
 	equity, shares, cash, invest                                  []string
 	noncurrentDebt, totalDebt, currentDebt, shortDebt             []string
 	// debtFallback is used for period ends without any debt concept above
@@ -261,6 +262,9 @@ var usGAAPConcepts = edgarConcepts{
 	revenue: []string{"RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet",
 		"RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueGoodsNet"},
 	ebit:      []string{"OperatingIncomeLoss"},
+	pretax:    []string{"IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest", "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments"},
+	sbc:       []string{"ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"},
+	interest:  []string{"InterestExpense", "InterestExpenseDebt", "InterestExpenseNonoperating"},
 	netIncome: []string{"NetIncomeLoss", "ProfitLoss"},
 	eps:       []string{"EarningsPerShareDiluted"},
 	sharesDil: []string{"WeightedAverageNumberOfDilutedSharesOutstanding"},
@@ -282,6 +286,9 @@ var usGAAPConcepts = edgarConcepts{
 var ifrsConcepts = edgarConcepts{
 	revenue:   []string{"Revenue", "RevenueFromContractsWithCustomers"},
 	ebit:      []string{"ProfitLossFromOperatingActivities"},
+	pretax:    []string{"ProfitLossBeforeTax"},
+	sbc:       []string{"AdjustmentsForSharebasedPayments"},
+	interest:  []string{"InterestExpense", "FinanceCosts"},
 	netIncome: []string{"ProfitLossAttributableToOwnersOfParent", "ProfitLoss"},
 	eps:       []string{"DilutedEarningsLossPerShare"},
 	sharesDil: []string{"AdjustedWeightedAverageShares", "WeightedAverageShares"},
@@ -365,6 +372,9 @@ func (d *edgarDoc) financials() FinancialFacts {
 
 	flow(ConceptRevenue, cur, cc.revenue)
 	flow(ConceptEBIT, cur, cc.ebit)
+	flow(ConceptPretaxIncome, cur, cc.pretax)
+	flow(ConceptSBC, cur, cc.sbc)
+	flow(ConceptInterest, cur, cc.interest)
 	flow(ConceptNetIncome, cur, cc.netIncome)
 	flow(ConceptEPSDiluted, perShare, cc.eps)
 	flow(ConceptSharesDilAvg, "shares", cc.sharesDil)

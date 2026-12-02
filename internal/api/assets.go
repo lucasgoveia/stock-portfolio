@@ -26,13 +26,14 @@ type Asset struct {
 	// UnderlyingAssetID is the US asset a BDR represents.
 	UnderlyingAssetID *int64 `json:"underlying_asset_id" doc:"US asset this BDR represents; its rating, thesis and fair value apply; null when not linked"`
 	BDRRatio          string `json:"bdr_ratio" doc:"BDRs per underlying share; empty when not linked"`
+	Premium           bool   `json:"premium" doc:"Investor flag: growth-quality lens PEG limit is 1.1 instead of 1.0"`
 	CreatedAt         string `json:"created_at"`
 	UpdatedAt         string `json:"updated_at"`
 }
 
 func toAsset(a db.Asset) Asset {
 	out := Asset{ID: a.ID, Ticker: a.Ticker, Name: a.Name, Market: a.Market, Currency: a.Currency, Kind: a.Kind, Sleeve: a.Sleeve,
-		Status: a.Status, Benchmark: a.Benchmark, CNPJ: a.Cnpj, CIK: a.Cik, BDRRatio: a.BdrRatio, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt}
+		Status: a.Status, Benchmark: a.Benchmark, CNPJ: a.Cnpj, CIK: a.Cik, BDRRatio: a.BdrRatio, Premium: a.Premium != 0, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt}
 	if a.UnderlyingAssetID.Valid {
 		v := a.UnderlyingAssetID.Int64
 		out.UnderlyingAssetID = &v
@@ -73,6 +74,7 @@ type AssetUpdate struct {
 	// BDR link (kind bdr only).
 	UnderlyingAssetID *int64  `json:"underlying_asset_id,omitempty" doc:"US asset the bdr represents; 0 clears the link"`
 	BDRRatio          *string `json:"bdr_ratio,omitempty" doc:"BDRs per underlying share"`
+	Premium           *bool   `json:"premium,omitempty" doc:"Growth-quality lens: pay a premium (PEG limit 1.1 instead of 1.0)"`
 }
 
 // StatusChange is a body carrying only a status.

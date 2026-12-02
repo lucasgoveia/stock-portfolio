@@ -51,6 +51,7 @@ type Asset struct {
 	Cik               string
 	UnderlyingAssetID sql.NullInt64
 	BdrRatio          string
+	Premium           int64
 	CreatedAt         string
 	UpdatedAt         string
 }
@@ -236,6 +237,26 @@ type JobRun struct {
 	FinishedAt sql.NullString
 	Status     string
 	Steps      string
+}
+
+type LensInput struct {
+	ID         int64
+	AssetID    int64
+	Version    int64
+	Status     string
+	Inputs     string
+	CreatedAt  string
+	ApprovedAt string
+}
+
+type LensResult struct {
+	ID          int64
+	AssetID     int64
+	InputsID    sql.NullInt64
+	EvaluatedAt string
+	Status      string
+	Verdict     string
+	Result      string
 }
 
 type LookupCache struct {

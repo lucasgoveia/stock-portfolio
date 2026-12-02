@@ -532,3 +532,13 @@ func (p Params) fwdPSValuation(r *LensResult, in LensInput) {
 	}
 	r.Valuation = v
 }
+
+// LensNotEvaluated builds a not-evaluated result for callers that cannot
+// assemble the lens input (for example, filings lack a needed figure).
+func LensNotEvaluated(sleeve, reason string) LensResult {
+	track := LensTrackCore
+	if sleeve == "tactical" {
+		track = LensTrackBet
+	}
+	return lensNotEvaluated(track, reason)
+}

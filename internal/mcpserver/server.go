@@ -22,6 +22,7 @@ import (
 	"github.com/lucasgoveia/stock-portfolio/internal/assets"
 	"github.com/lucasgoveia/stock-portfolio/internal/candidates"
 	"github.com/lucasgoveia/stock-portfolio/internal/fundamentals"
+	"github.com/lucasgoveia/stock-portfolio/internal/lens"
 	"github.com/lucasgoveia/stock-portfolio/internal/marketdata"
 	"github.com/lucasgoveia/stock-portfolio/internal/portfolio"
 	"github.com/lucasgoveia/stock-portfolio/internal/ratings"
@@ -70,6 +71,7 @@ type Deps struct {
 	Alerts       *alerts.Service
 	Tracking     *tracking.Service
 	Analyst      *analyst.Service
+	Lens         *lens.Service
 	Candidates   *candidates.Service
 	US           USSource
 	BR           BRSource

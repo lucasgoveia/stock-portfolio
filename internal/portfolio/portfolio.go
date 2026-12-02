@@ -19,6 +19,7 @@ import (
 	"github.com/lucasgoveia/stock-portfolio/internal/cash"
 	"github.com/lucasgoveia/stock-portfolio/internal/dividends"
 	"github.com/lucasgoveia/stock-portfolio/internal/engine"
+	"github.com/lucasgoveia/stock-portfolio/internal/lens"
 	"github.com/lucasgoveia/stock-portfolio/internal/ratings"
 	"github.com/lucasgoveia/stock-portfolio/internal/research"
 	"github.com/lucasgoveia/stock-portfolio/internal/store/db"
@@ -55,12 +56,18 @@ type Deps struct {
 	Tactical  *tactical.Service  // optional: tactical setups (spec §10)
 	Tax       *tax.Service       // optional: B3 tax impact of trims (spec §11.2)
 	Dividends *dividends.Service // optional: undeployed dividends and yield on cost (spec §8.5)
+	Lens      LensSource         // optional: growth-quality lens, the fifth buy-gate check (issue #71)
 	// Params are the rules used when Settings is nil.
 	Params engine.Params
 	// Settings (optional) supplies the rules at call time, so an edit applies
 	// to the next evaluation or plan.
 	Settings ParamsSource
 	Now      func() time.Time
+}
+
+// LensSource evaluates the growth-quality lens of an asset (internal/lens).
+type LensSource interface {
+	Current(ctx context.Context, assetID int64) (lens.Evaluation, error)
 }
 
 // ParamsSource supplies the editable rule parameters (internal/settings).
@@ -137,6 +144,7 @@ type Position struct {
 	Band      engine.PositionStatus `json:"band"`
 	Gate      *engine.GateResult    `json:"gate,omitempty"`
 	GateError string                `json:"gate_error,omitempty"`
+	Lens      *engine.LensResult    `json:"lens,omitempty"`
 	RampStage int                   `json:"ramp_stage"`
 	LastSell  *string               `json:"last_sell,omitempty"`
 	Tactical  *TacticalView         `json:"tactical,omitempty"`
@@ -398,6 +406,12 @@ func (s *Service) Snapshot(ctx context.Context) (Snapshot, error) {
 				tp := st.TargetPrice.Decimal
 				in.FairValue = &tp
 				in.FairValueDate, _ = time.Parse(time.RFC3339, st.UpdatedAt)
+			}
+		}
+		if s.d.Lens != nil {
+			if ev, lerr := s.d.Lens.Current(ctx, x.AssetID); lerr == nil {
+				x.Lens = &ev.Result
+				in.Lens = x.Lens
 			}
 		}
 		g, err := p.EvaluateGate(in)
