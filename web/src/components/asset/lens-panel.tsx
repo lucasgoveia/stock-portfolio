@@ -37,7 +37,7 @@ function StepRow({ step }: { step: Step }) {
     <li className="py-2">
       <div className="flex flex-wrap items-center gap-2">
         <ResultChip value={step.result} />
-        <span className="text-sm font-medium">{step.name}</span>
+        <span className="text-sm font-medium">{humanize(step.name)}</span>
         <span className="text-muted-foreground text-sm">{step.reason}</span>
       </div>
       {numbers.length > 0 && (
