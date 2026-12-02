@@ -53,12 +53,55 @@ func thesisCheckText(checks []ThesisCheck) string {
 	return strings.Join(lines, "\n")
 }
 
+// pegDraft is a PEG fair value worked out from a run's lens inputs.
+type pegDraft struct {
+	eps, growth, target decimal.Decimal
+	growthPct           decimal.Decimal
+	value               money.Decimal
+}
+
+// pegDraft computes the PEG fair value of a run from its lens forward EPS and
+// 3-5 year EPS growth. The target PEG is the engine PEG limit, or the premium
+// limit when the asset is flagged premium. BDRs are refused: their estimates
+// are in the underlying's currency.
+func (s *Service) pegDraft(ctx context.Context, run Run) (*pegDraft, error) {
+	l := run.Output.Lens
+	if l == nil || !l.ForwardEPS.IsPositive() || l.EPSGrowth35Y == nil || !l.EPSGrowth35Y.IsPositive() {
+		return nil, validationf("a PEG fair value needs lens inputs with a positive forward EPS and 3-5 year EPS growth")
+	}
+	a, err := s.d.Assets.Get(ctx, run.AssetID)
+	if err != nil {
+		return nil, err
+	}
+	if a.Kind == "bdr" {
+		return nil, validationf("a PEG fair value is not made for a BDR: its estimates are in the underlying's currency")
+	}
+	p, err := s.d.Settings.Params(ctx)
+	if err != nil {
+		return nil, err
+	}
+	target := p.PEGLimit
+	if a.Premium != 0 {
+		target = p.PEGPremiumLimit
+	}
+	v, ok := engine.PEGFairValue(l.ForwardEPS, *l.EPSGrowth35Y, target)
+	if !ok {
+		return nil, validationf("a PEG fair value needs positive forward EPS, EPS growth and PEG limit")
+	}
+	return &pegDraft{
+		eps: l.ForwardEPS, growth: *l.EPSGrowth35Y, target: target,
+		growthPct: l.EPSGrowth35Y.Mul(decimal.NewFromInt(100)), value: money.New(v),
+	}, nil
+}
+
 // Approve applies the selected parts of a draft: catalysts, market size and
 // the thesis check become research notes (author ai_approved, with sources),
 // the scenarios become a scenario DCF version (through the valuation service,
 // so its validation applies, on the run's dcf_base when it has one) with the
 // range stored in its inputs; only a run without scenarios turns its range into
-// a manual version at its midpoint. Parts already approved are refused. Anything approved makes the
+// a manual version at its midpoint. A PEG fair value version can be made from
+// the run's lens forward EPS and EPS growth (before the DCF version, so the DCF
+// stays the newest). Parts already approved are refused. Anything approved makes the
 // run approved.
 func (s *Service) Approve(ctx context.Context, id int64, in ApproveInput) (Run, error) {
 	s.mu.Lock()
@@ -74,7 +117,7 @@ func (s *Service) Approve(ctx context.Context, id int64, in ApproveInput) (Run, 
 		return Run{}, fmt.Errorf("%w: run has no output", ErrConflict)
 	}
 	o, ap := run.Output, run.Approvals
-	if len(in.Catalysts) == 0 && !in.MarketSize && !in.Summary && !in.ThesisCheck && !in.Scenarios && !in.FairValueRange && !in.LensInputs {
+	if len(in.Catalysts) == 0 && !in.MarketSize && !in.Summary && !in.ThesisCheck && !in.Scenarios && !in.FairValueRange && !in.LensInputs && !in.PEGFairValue {
 		return Run{}, validationf("select at least one part to approve")
 	}
 	idx := slices.Clone(in.Catalysts)
@@ -109,6 +152,15 @@ func (s *Service) Approve(ctx context.Context, id int64, in ApproveInput) (Run, 
 		}
 		if s.d.Lens == nil {
 			return Run{}, validationf("the growth-quality lens is not available")
+		}
+	}
+	var peg *pegDraft
+	if in.PEGFairValue {
+		if ap.PEGFairValueID != nil {
+			return Run{}, fmt.Errorf("%w: the PEG fair value was already approved", ErrConflict)
+		}
+		if peg, err = s.pegDraft(ctx, run); err != nil {
+			return Run{}, err
 		}
 	}
 	if in.FairValueRange && !o.hasRange() {
@@ -159,6 +211,19 @@ func (s *Service) Approve(ctx context.Context, id int64, in ApproveInput) (Run, 
 			client = " via " + run.Inputs.MCP.Client
 		}
 		note = fmt.Sprintf("MCP analyst draft #%d (%s%s)", run.ID, run.Model, client)
+	}
+	// The PEG version goes in before the DCF one: the buy gate reads the newest
+	// version, and the scenario DCF stays the primary method.
+	if peg != nil {
+		fv, err := s.d.Valuation.Create(ctx, run.AssetID, valuation.CreateInput{
+			Method: valuation.MethodPEG, ValuePerShare: &peg.value, Sources: srcs,
+			Note:   note + fmt.Sprintf(": PEG %s x EPS growth %s%% x forward EPS %s", peg.target, peg.growthPct, peg.eps),
+			Inputs: map[string]any{"analyst_run_id": run.ID, "forward_eps": peg.eps.String(), "eps_growth_3_5y": peg.growth.String(), "target_peg": peg.target.String()},
+		})
+		if err != nil {
+			return Run{}, err
+		}
+		ap.PEGFairValueID = &fv.ID
 	}
 	if dcf != nil {
 		inputs := map[string]any{"analyst_run_id": run.ID}

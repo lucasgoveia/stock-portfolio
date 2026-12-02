@@ -197,3 +197,68 @@ func TestAlerts(t *testing.T) {
 		t.Fatalf("missing after delete = %+v", m)
 	}
 }
+
+func pegInputs(eps, growth, peg any) map[string]any {
+	return map[string]any{"forward_eps": eps, "eps_growth_3_5y": growth, "target_peg": peg}
+}
+
+func TestCreatePEG(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	tests := []struct {
+		name    string
+		value   string
+		inputs  map[string]any
+		wantErr bool
+	}{
+		{"strings", "100", pegInputs("5", "0.20", "1"), false},
+		{"json numbers", "110", pegInputs(5.0, 0.2, 1.1), false},
+		{"rounded to cents", "11.48", pegInputs("1.111", "0.1", "1.0333"), false},
+		{"mismatch", "90", pegInputs("5", "0.20", "1"), true},
+		{"growth given as percent", "100", pegInputs("5", "20", "1"), true},
+		{"zero forward eps", "100", pegInputs("0", "0.2", "1"), true},
+		{"negative growth", "100", pegInputs("5", "-0.2", "1"), true},
+		{"zero target peg", "100", pegInputs("5", "0.2", "0"), true},
+		{"not a number", "100", pegInputs("five", "0.2", "1"), true},
+		{"missing input", "100", map[string]any{"forward_eps": "5", "eps_growth_3_5y": "0.2"}, true},
+		{"no inputs", "100", nil, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			fv, err := e.svc.Create(ctx, e.watched, CreateInput{Method: "PEG", ValuePerShare: dec(tc.value), Inputs: tc.inputs})
+			if tc.wantErr {
+				if !errors.Is(err, ErrValidation) {
+					t.Fatalf("err = %v, want ErrValidation", err)
+				}
+				return
+			}
+			if err != nil || fv.Method != MethodPEG || fv.ValuePerShare.String() != tc.value || len(fv.Inputs) < 3 {
+				t.Fatalf("peg = %+v, %v", fv, err)
+			}
+		})
+	}
+	if _, err := e.svc.Create(ctx, e.watched, CreateInput{Method: "peg", Inputs: pegInputs("5", "0.2", "1")}); !errors.Is(err, ErrValidation) {
+		t.Fatalf("peg without value: %v", err)
+	}
+	if _, err := e.svc.Create(ctx, e.watched, CreateInput{Method: "peg", ValuePerShare: dec("100"), DCF: dcf(), Inputs: pegInputs("5", "0.2", "1")}); !errors.Is(err, ErrValidation) {
+		t.Fatalf("peg with dcf: %v", err)
+	}
+}
+
+// A PEG version coexists with the DCF; the newest by date then id is "latest".
+func TestPEGCoexistsWithDCF(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	d, err := e.svc.Create(ctx, e.held, CreateInput{Method: "scenario_dcf", DCF: dcf()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.svc.Create(ctx, e.held, CreateInput{Method: "peg", ValuePerShare: dec("100"), Inputs: pegInputs("5", "0.2", "1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := e.svc.List(ctx, e.held)
+	if err != nil || len(list) != 2 || list[0].ID != p.ID || list[1].ID != d.ID {
+		t.Fatalf("list = %+v, %v", list, err)
+	}
+}

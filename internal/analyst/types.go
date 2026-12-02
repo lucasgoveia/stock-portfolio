@@ -198,6 +198,7 @@ type Approvals struct {
 	DCFFairValueID *int64  `json:"dcf_fair_value_id,omitempty"`
 	RangeFairValue *int64  `json:"range_fair_value_id,omitempty"`
 	LensInputsID   *int64  `json:"lens_inputs_id,omitempty" doc:"Approved growth-quality lens inputs version"`
+	PEGFairValueID *int64  `json:"peg_fair_value_id,omitempty" doc:"PEG fair value version made from the lens inputs"`
 }
 
 // Run is one AI analyst run.
@@ -241,6 +242,7 @@ type ApproveInput struct {
 	Scenarios      bool  `json:"scenarios,omitempty" doc:"Create a scenario DCF fair value version"`
 	FairValueRange bool  `json:"fair_value_range,omitempty" doc:"Keep the fair value range: stored with the scenario DCF version when the run has scenarios, otherwise a manual version at the midpoint"`
 	LensInputs     bool  `json:"lens_inputs,omitempty" doc:"Approve the growth-quality lens inputs: the lens uses them from now on"`
+	PEGFairValue   bool  `json:"peg_fair_value,omitempty" doc:"Create a PEG fair value version from the lens forward EPS and 3-5 year EPS growth, at the PEG limit (premium limit when the asset is flagged premium)"`
 }
 
 // LensDraft is the analyst's draft of the growth-quality lens inputs. The

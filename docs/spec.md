@@ -69,7 +69,7 @@ web/                      React app
 - **CashInstrument:** Tesouro Selic title, CDI instrument, USD cash. Balance tracked by transactions (deposit/withdraw/yield) and valued daily.
 - **Rating:** 5 factor scores, effective date, reason. Append-only history; latest wins.
 - **Thesis:** text, break conditions (list), next review date, status (`active`, `under_review`, `broken`).
-- **FairValue:** versioned. Method (`scenario_dcf`, `bazin`, `graham`, `manual`, `target_price`), value per share, currency, date, inputs JSON, sources.
+- **FairValue:** versioned. Method (`scenario_dcf`, `bazin`, `graham`, `manual`, `target_price`, `peg`), value per share, currency, date, inputs JSON, sources.
 - **ResearchNote:** text, sources, optional catalyst flag (`opportunity`) with expiry date, author (`user` or `ai_approved`).
 - **TacticalSetup:** catalyst note ref, entry price, target price, stop price, expiry date.
 - **Contribution:** date, amount BRL, generated plan, executed status.
@@ -305,6 +305,7 @@ Monthly tax page (sales, exempt/not, gains, losses carried, DARF value) and annu
 
   *Compatibility.* With no `basis`, `start_margin`, `cash_conversion` (0), `tax_rate` or initiatives the formula reduces to `(TV / (1+r)^5 - net debt) / shares`, the original; a table test pins stored versions of that shape to their old values.
 - **Helpers:** reverse DCF (the constant 5-year growth at which the same scenario formula, with a given basis, margin path, cash conversion, tax and optional fixed initiatives, equals the current price; the fundamentals panel uses `ebit_ev` when its default margin is the EBIT margin and `net_pe` when it falls back to the net margin), Bazin (dividend / 6%), Graham (√(22.5 × EPS × BVPS)).
+- **PEG (`peg`):** fair value per share `= target PEG x EPS growth 3-5y (in percent) x forward EPS`, that is the fair forward P/E times forward EPS (growth 20%, EPS 5, target PEG 1.0 give P/E 20 and 100). The target PEG defaults to the lens `PEGLimit` (`PEGPremiumLimit` for an asset flagged premium). The version stores `value_per_share` plus inputs `forward_eps`, `eps_growth_3_5y` (a fraction, like the lens inputs) and `target_peg`; the server requires all three to be positive, recomputes the value with decimal math (`engine.PEGFairValue`) and rejects a stated value more than 0.01 away. The AI analyst's lens inputs (forward EPS and 3-5 year growth) can be approved into a PEG version (never for a BDR) saved before the scenario DCF so the DCF stays the newest version. It is another version beside the DCF; "current" is still the newest version by date, whatever its method.
 - **Tactical:** target price.
 - Every fair value is a dated version with inputs and sources. Older than 12 months → review alert; buy gate fails.
 

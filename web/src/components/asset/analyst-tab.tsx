@@ -266,8 +266,9 @@ function RunView({ run, asset }: { run: Run; asset: Asset }) {
   const [dcf, setDcf] = useState(false)
   const [range, setRange] = useState(false)
   const [lensInputs, setLensInputs] = useState(false)
+  const [peg, setPeg] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const count = catalysts.length + [market, thesis, summary, dcf, range, lensInputs].filter(Boolean).length
+  const count = catalysts.length + [market, thesis, summary, dcf, range, lensInputs, peg].filter(Boolean).length
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: qk.asset(asset.id) })
     void qc.invalidateQueries({ queryKey: qk.portfolio })
@@ -278,7 +279,7 @@ function RunView({ run, asset }: { run: Run; asset: Asset }) {
       unwrap(
         api.POST('/api/analyst/runs/{id}/approve', {
           params: { path: { id: run.id } },
-          body: { catalysts, market_size: market, thesis_check: thesis, summary, scenarios: dcf, fair_value_range: range, lens_inputs: lensInputs },
+          body: { catalysts, market_size: market, thesis_check: thesis, summary, scenarios: dcf, fair_value_range: range, lens_inputs: lensInputs, peg_fair_value: peg },
         }),
       ),
     onSuccess: () => {
@@ -291,6 +292,7 @@ function RunView({ run, asset }: { run: Run; asset: Asset }) {
       setDcf(false)
       setRange(false)
       setLensInputs(false)
+      setPeg(false)
       refresh()
     },
     onError: (e) => setError(errorMessage(e)),
@@ -485,6 +487,11 @@ function RunView({ run, asset }: { run: Run; asset: Asset }) {
             <Check checked={lensInputs || ap.lens_inputs_id != null} disabled={!open || ap.lens_inputs_id != null} onChange={setLensInputs}>
               Approve these as the lens inputs{ap.lens_inputs_id != null && ' (approved)'}
             </Check>
+            {Number(o.lens.forward_eps) > 0 && o.lens.eps_growth_3_5y != null && (
+              <Check checked={peg || ap.peg_fair_value_id != null} disabled={!open || ap.peg_fair_value_id != null} onChange={setPeg}>
+                Also save a PEG fair value from forward EPS and EPS growth{ap.peg_fair_value_id != null && ' (approved)'}
+              </Check>
+            )}
           </div>
         </Panel>
       )}

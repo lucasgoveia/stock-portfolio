@@ -310,7 +310,7 @@ func lensSchema() map[string]any {
 		"sbc":                    num("Stock-based compensation expense of the latest fiscal year"),
 		"gross_margin":           num("Gross margin as a fraction"),
 		"forward_eps":            num("Consensus next-year EPS in the filings' currency; 0 when unknown"),
-		"eps_growth_3_5y":        num("Consensus 3 to 5 year EPS growth as a fraction; leave out when no multi-year estimate exists, never substitute next-year growth"),
+		"eps_growth_3_5y":        num("Consensus 3 to 5 year EPS growth as a fraction; leave out when no multi-year estimate exists, never substitute next-year growth. With forward_eps it also gives a PEG fair value (target PEG x growth in percent x forward_eps) the investor can approve beside the DCF"),
 		"forward_revenue_ntm":    num("Consensus next-twelve-month revenue; leave out when unknown"),
 		"organic_growth":         num("Organic revenue growth as a fraction, excluding acquisitions"),
 		"acquired_revenue_share": num("Share of revenue growth bought through acquisitions, fraction"),
@@ -319,7 +319,7 @@ func lensSchema() map[string]any {
 		"as_of":                  str("YYYY-MM-DD the estimates were read; empty for today"),
 		"period_end":             str("YYYY-MM-DD end of the latest reported quarter the inputs cover"),
 	}, "peers", "normalized_net_income", "unusual_items", "sbc", "gross_margin", "forward_eps", "organic_growth", "acquired_revenue_share", "debt_purpose", "source", "period_end"),
-		"Optional. Inputs of the growth-quality lens, a second evaluation beside the DCF. Include only what the evidence supports; leave the whole object out when it does not")
+		"Optional. Inputs of the growth-quality lens, a second evaluation beside the DCF. Include only what the evidence supports; leave the whole object out when it does not. Give both the DCF scenarios and, when forward_eps and eps_growth_3_5y are available, these lens inputs: the app derives a PEG fair value from them")
 }
 
 // checkLens validates the optional lens draft like the lens service does.

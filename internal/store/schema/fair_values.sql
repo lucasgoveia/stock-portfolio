@@ -2,7 +2,7 @@ CREATE TABLE fair_values (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     asset_id        INTEGER NOT NULL REFERENCES assets (id) ON DELETE CASCADE,
     method          TEXT    NOT NULL
-                    CHECK (method IN ('scenario_dcf', 'bazin', 'graham', 'manual', 'target_price')),
+                    CHECK (method IN ('scenario_dcf', 'bazin', 'graham', 'manual', 'target_price', 'peg')),
     -- Decimal as TEXT, per share, in currency.
     value_per_share TEXT    NOT NULL,
     currency        TEXT    NOT NULL CHECK (currency IN ('BRL', 'USD')),

@@ -705,3 +705,73 @@ func TestRulesMentionLens(t *testing.T) {
 		}
 	}
 }
+
+func TestApprovePEGFairValue(t *testing.T) {
+	ctx := context.Background()
+	pegLens := func(eps, growth string) string {
+		l := strings.Replace(lensJSON, `"forward_eps": 0`, `"forward_eps": `+eps, 1)
+		if growth != "" {
+			l = strings.Replace(l, `"organic_growth"`, `"eps_growth_3_5y": `+growth+`, "organic_growth"`, 1)
+		}
+		return l
+	}
+	run := func(t *testing.T, e *env, lens string) Run {
+		t.Helper()
+		e.client.text = strings.TrimSpace(goodOutput)
+		e.client.text = e.client.text[:len(e.client.text)-1] + lens
+		r, err := e.svc.Run(ctx, e.us)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	t.Run("standard limit, written before the DCF", func(t *testing.T) {
+		e := setup(t, true)
+		r := run(t, e, pegLens("5", "0.2"))
+		got, err := e.svc.Approve(ctx, r.ID, ApproveInput{PEGFairValue: true, Scenarios: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Approvals.PEGFairValueID == nil || got.Approvals.DCFFairValueID == nil {
+			t.Fatalf("approvals = %+v", got.Approvals)
+		}
+		fv, err := e.vals.Get(ctx, *got.Approvals.PEGFairValueID)
+		if err != nil || fv.Method != valuation.MethodPEG || fv.ValuePerShare.String() != "100" {
+			t.Fatalf("peg fv = %+v, %v", fv, err)
+		}
+		if latest, err := e.vals.Latest(ctx, e.us); err != nil || latest.ID != *got.Approvals.DCFFairValueID {
+			t.Fatalf("latest = %+v, %v; the DCF must stay the newest", latest, err)
+		}
+		if _, err := e.svc.Approve(ctx, r.ID, ApproveInput{PEGFairValue: true}); !errors.Is(err, ErrConflict) {
+			t.Errorf("second approval err = %v", err)
+		}
+	})
+	t.Run("premium limit", func(t *testing.T) {
+		e := setup(t, true)
+		prem := true
+		if _, err := e.assets.Update(ctx, e.us, assets.UpdateInput{Premium: &prem}); err != nil {
+			t.Fatal(err)
+		}
+		r := run(t, e, pegLens("5", "0.2"))
+		got, err := e.svc.Approve(ctx, r.ID, ApproveInput{PEGFairValue: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fv, _ := e.vals.Get(ctx, *got.Approvals.PEGFairValueID); fv.ValuePerShare.String() != "110" {
+			t.Fatalf("premium peg value = %s", fv.ValuePerShare)
+		}
+	})
+	for name, lens := range map[string]string{
+		"no lens":        "}",
+		"no growth":      pegLens("5", ""),
+		"no forward eps": pegLens("0", "0.2"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := setup(t, true)
+			r := run(t, e, lens)
+			if _, err := e.svc.Approve(ctx, r.ID, ApproveInput{PEGFairValue: true}); !errors.Is(err, ErrValidation) {
+				t.Errorf("err = %v", err)
+			}
+		})
+	}
+}

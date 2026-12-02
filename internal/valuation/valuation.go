@@ -8,8 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/shopspring/decimal"
 
 	"github.com/lucasgoveia/stock-portfolio/internal/alerts"
 	"github.com/lucasgoveia/stock-portfolio/internal/assets"
@@ -25,7 +28,12 @@ const (
 	MethodGraham      = "graham"
 	MethodManual      = "manual"
 	MethodTargetPrice = "target_price"
+	MethodPEG         = "peg"
 )
+
+// pegTolerance is how far a stated PEG value may sit from the one recomputed
+// from its inputs: rounding to cents.
+var pegTolerance = decimal.RequireFromString("0.01")
 
 // Alert types raised by Evaluate.
 const (
@@ -77,8 +85,10 @@ type CreateInput struct {
 	AsOf          string
 	Sources       []string
 	Note          string
-	// Inputs documents how a helper value (bazin, graham) was computed; it is
-	// stored as the version's inputs JSON. For scenario_dcf the keys are added
+	// Inputs documents how a helper value (bazin, graham, peg) was computed; it is
+	// stored as the version's inputs JSON. A peg version needs forward_eps,
+	// eps_growth_3_5y (fraction) and target_peg, and its value is verified
+	// against them. For scenario_dcf the keys are added
 	// next to the computed dcf and result (for example an analyst run id).
 	Inputs map[string]any
 }
@@ -168,7 +178,7 @@ func (s *Service) Create(ctx context.Context, assetID int64, in CreateInput) (Fa
 		if inputs, err = json.Marshal(stored); err != nil {
 			return FairValue{}, err
 		}
-	case MethodBazin, MethodGraham, MethodManual, MethodTargetPrice:
+	case MethodBazin, MethodGraham, MethodManual, MethodTargetPrice, MethodPEG:
 		if in.DCF != nil {
 			return FairValue{}, validationf("dcf inputs only apply to scenario_dcf")
 		}
@@ -176,13 +186,18 @@ func (s *Service) Create(ctx context.Context, assetID int64, in CreateInput) (Fa
 			return FairValue{}, validationf("value_per_share is required")
 		}
 		value = *in.ValuePerShare
+		if method == MethodPEG {
+			if err := checkPEG(value.Decimal, in.Inputs); err != nil {
+				return FairValue{}, err
+			}
+		}
 		if len(in.Inputs) > 0 {
 			if inputs, err = json.Marshal(in.Inputs); err != nil {
 				return FairValue{}, validationf("inputs must be a JSON object")
 			}
 		}
 	default:
-		return FairValue{}, validationf("method must be one of scenario_dcf, bazin, graham, manual, target_price")
+		return FairValue{}, validationf("method must be one of scenario_dcf, bazin, graham, manual, target_price, peg")
 	}
 	if !value.IsPositive() {
 		return FairValue{}, validationf("value per share must be positive (got %s)", value.String())
@@ -227,6 +242,71 @@ func (s *Service) Create(ctx context.Context, assetID int64, in CreateInput) (Fa
 		return FairValue{}, err
 	}
 	return fv, s.Evaluate(ctx)
+}
+
+// inputDecimal reads a positive decimal from a peg inputs map. JSON gives
+// numbers as float64 or json.Number and clients may send strings; a float64 is
+// converted through its shortest text form, never used in the arithmetic.
+func inputDecimal(inputs map[string]any, key string) (decimal.Decimal, error) {
+	raw, ok := inputs[key]
+	if !ok {
+		return decimal.Decimal{}, validationf("peg inputs need %s", key)
+	}
+	var (
+		d   decimal.Decimal
+		err error
+	)
+	switch v := raw.(type) {
+	case string:
+		d, err = decimal.NewFromString(strings.TrimSpace(v))
+	case json.Number:
+		d, err = decimal.NewFromString(v.String())
+	case float64:
+		d, err = decimal.NewFromString(strconv.FormatFloat(v, 'f', -1, 64))
+	case int:
+		d = decimal.NewFromInt(int64(v))
+	case int64:
+		d = decimal.NewFromInt(v)
+	case decimal.Decimal:
+		d = v
+	case money.Decimal:
+		d = v.Decimal
+	default:
+		err = fmt.Errorf("unsupported type %T", raw)
+	}
+	if err != nil {
+		return decimal.Decimal{}, validationf("peg input %s must be a number", key)
+	}
+	if !d.IsPositive() {
+		return decimal.Decimal{}, validationf("peg input %s must be positive (got %s)", key, d.String())
+	}
+	return d, nil
+}
+
+// checkPEG validates a peg version: inputs forward_eps, eps_growth_3_5y (a
+// fraction, 0.20 is 20%) and target_peg are positive, and the stated value
+// equals target_peg x growth in percent x forward_eps within a cent.
+func checkPEG(value decimal.Decimal, inputs map[string]any) error {
+	eps, err := inputDecimal(inputs, "forward_eps")
+	if err != nil {
+		return err
+	}
+	growth, err := inputDecimal(inputs, "eps_growth_3_5y")
+	if err != nil {
+		return err
+	}
+	target, err := inputDecimal(inputs, "target_peg")
+	if err != nil {
+		return err
+	}
+	want, ok := engine.PEGFairValue(eps, growth, target)
+	if !ok {
+		return validationf("peg inputs must be positive")
+	}
+	if value.Sub(want).Abs().GreaterThan(pegTolerance) {
+		return validationf("value_per_share %s does not match the peg inputs (target_peg x growth in percent x forward_eps = %s)", value.String(), want.String())
+	}
+	return nil
 }
 
 // Get returns one version.

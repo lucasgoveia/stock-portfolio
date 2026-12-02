@@ -1822,6 +1822,11 @@ export interface components {
             lens_inputs_id?: number;
             market_size: boolean;
             note_ids: number[] | null;
+            /**
+             * Format: int64
+             * @description PEG fair value version made from the lens inputs
+             */
+            peg_fair_value_id?: number;
             /** Format: int64 */
             range_fair_value_id?: number;
             summary?: boolean;
@@ -1836,6 +1841,8 @@ export interface components {
             lens_inputs?: boolean;
             /** @description Save the market size notes as a note */
             market_size?: boolean;
+            /** @description Create a PEG fair value version from the lens forward EPS and 3-5 year EPS growth, at the PEG limit (premium limit when the asset is flagged premium) */
+            peg_fair_value?: boolean;
             /** @description Create a scenario DCF fair value version */
             scenarios?: boolean;
             /** @description Save the research note as a note */
@@ -2188,11 +2195,11 @@ export interface components {
             currency?: string;
             /** @description Required when method is scenario_dcf */
             dcf?: components["schemas"]["DCFInput"];
-            /** @description How a bazin or graham value was computed (stored with the version) */
+            /** @description How a bazin, graham or peg value was computed (stored with the version). A peg version needs forward_eps, eps_growth_3_5y (fraction, 0.20 is 20%) and target_peg; value_per_share must equal target_peg x growth in percent x forward_eps */
             inputs?: {
                 [key: string]: unknown;
             };
-            /** @description scenario_dcf, bazin, graham, manual or target_price */
+            /** @description scenario_dcf, bazin, graham, manual, target_price or peg */
             method: string;
             note?: string;
             sources?: string[] | null;

@@ -20,6 +20,7 @@ import {
 } from '@/components/asset/dcf-draft'
 import { LensInputs } from '@/components/asset/lens-inputs'
 import { LensPanel } from '@/components/asset/lens-panel'
+import { PEGFairValue } from '@/components/asset/peg-fair-value'
 import { Panel } from '@/components/asset/panel'
 import { Field, FormError, NativeSelect } from '@/components/form'
 import { ErrorBlock, LoadingBlock } from '@/components/query-state'
@@ -38,6 +39,7 @@ const METHOD: Record<string, string> = {
   graham: 'Graham',
   manual: 'Manual',
   target_price: 'Target price',
+  peg: 'PEG',
 }
 
 export function ValuationTab({ assetId, currency, price }: { assetId: number; currency: string; price?: string | null }) {
@@ -70,11 +72,13 @@ export function ValuationTab({ assetId, currency, price }: { assetId: number; cu
             <p className="text-muted-foreground text-sm">No fair value yet. Build a scenario DCF below or enter one by hand.</p>
           ) : (
             <ul className="divide-y">
-              {(versions.data ?? []).map((fv, i) => (
+              {(versions.data ?? []).map((fv, i, all) => (
                 <VersionRow
                   key={fv.id}
                   fv={fv}
-                  current={i === 0}
+                  // The newest version of each method is shown as current; the buy gate reads the newest overall.
+                  current={all.findIndex((x) => x.method === fv.method) === i}
+                  gate={i === 0 && all.some((x) => x.method !== fv.method)}
                   assetId={assetId}
                   price={price}
                   onLoad={() => loadIntoEditor(fv)}
@@ -85,6 +89,7 @@ export function ValuationTab({ assetId, currency, price }: { assetId: number; cu
         </Panel>
         <ManualFairValue assetId={assetId} currency={currency} />
       </div>
+      <PEGFairValue assetId={assetId} currency={currency} price={price} />
       <DCFEditor key={editorKey} assetId={assetId} currency={currency} price={price} initial={draft} fresh={!loaded} />
     </div>
   )
@@ -93,12 +98,15 @@ export function ValuationTab({ assetId, currency, price }: { assetId: number; cu
 function VersionRow({
   fv,
   current,
+  gate,
   assetId,
   price,
   onLoad,
 }: {
   fv: FairValue
   current: boolean
+  /** The newest version overall (read by the buy gate) while another method exists. */
+  gate: boolean
   assetId: number
   price?: string | null
   onLoad: () => void
@@ -124,6 +132,7 @@ function VersionRow({
           </span>
           {up && <span className="num text-sm">{up} vs price</span>}
           {fv.stale && <span className="text-breach text-xs font-medium">stale</span>}
+          {gate && <span className="text-muted-foreground text-xs">used by the buy gate</span>}
         </div>
         <div className="text-xs">
           {METHOD[fv.method] ?? humanize(fv.method)} · {fv.as_of}

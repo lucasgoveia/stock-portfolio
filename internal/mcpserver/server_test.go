@@ -238,6 +238,15 @@ func TestListToolsAndPrompts(t *testing.T) {
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("tools = %v\nwant %v", got, want)
 	}
+	for _, tl := range tools.Tools {
+		if tl.Name != "submit_analysis" {
+			continue
+		}
+		schema, _ := json.Marshal(tl.InputSchema)
+		if !strings.Contains(tl.Description, "PEG fair value") || !strings.Contains(string(schema), "PEG fair value") {
+			t.Errorf("submit_analysis does not mention the PEG fair value: %s", tl.Description)
+		}
+	}
 	prompts, err := h.cs.ListPrompts(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -274,7 +283,7 @@ func TestPromptsShareRulesWithTheInAppAnalyst(t *testing.T) {
 	}
 	// The analysis rules are one source: both modes carry the same text.
 	api, mcpRules := analyst.SystemPrompt(analyst.ModeAPI), analyst.Rules(analyst.ModeMCP)
-	for _, w := range []string{"- Scenarios: exactly bear, base and bull", "- initiatives:", "- thesis_check:"} {
+	for _, w := range []string{"- Scenarios: exactly bear, base and bull", "- initiatives:", "- thesis_check:", "PEG fair value"} {
 		if !strings.Contains(api, w) || !strings.Contains(mcpRules, w) {
 			t.Errorf("rule %q is not shared", w)
 		}
