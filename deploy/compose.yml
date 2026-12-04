@@ -1,0 +1,20 @@
+# Home server deployment, run from the folder deploy/build.sh produced. The
+# reverse proxy (Nginx Proxy Manager) reaches the app as stock-portfolio:8080 on
+# its own network; no host port is published because the app has no login.
+name: stock-portfolio
+services:
+  app:
+    build: .
+    image: stock-portfolio:latest
+    container_name: stock-portfolio
+    restart: unless-stopped
+    volumes:
+      - ./data:/data
+      - ./config.toml:/config/config.toml:ro
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true
+    name: homelab_default
