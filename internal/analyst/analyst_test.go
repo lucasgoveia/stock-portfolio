@@ -2,6 +2,7 @@ package analyst
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -15,11 +16,13 @@ import (
 	"github.com/lucasgoveia/stock-portfolio/internal/assets"
 	"github.com/lucasgoveia/stock-portfolio/internal/engine"
 	"github.com/lucasgoveia/stock-portfolio/internal/fundamentals"
+	"github.com/lucasgoveia/stock-portfolio/internal/lens"
 	"github.com/lucasgoveia/stock-portfolio/internal/marketdata"
 	"github.com/lucasgoveia/stock-portfolio/internal/money"
 	"github.com/lucasgoveia/stock-portfolio/internal/research"
 	"github.com/lucasgoveia/stock-portfolio/internal/settings"
 	"github.com/lucasgoveia/stock-portfolio/internal/store"
+	"github.com/lucasgoveia/stock-portfolio/internal/store/db"
 	"github.com/lucasgoveia/stock-portfolio/internal/thesis"
 	"github.com/lucasgoveia/stock-portfolio/internal/valuation"
 )
@@ -97,11 +100,13 @@ func (fakeBR) Announcements(_ context.Context, _ string, year int, _ []string, _
 }
 
 type env struct {
+	conn   *sql.DB
 	svc    *Service
 	client *fakeClient
 	assets *assets.Service
 	vals   *valuation.Service
 	notes  *research.Service
+	lens   *lens.Service
 	sets   *settings.Service
 	now    *time.Time
 	us, br int64
@@ -145,8 +150,9 @@ func setup(t *testing.T, withKey bool) *env {
 		Status: fundamentals.StatusOK, AsOf: "2026-09-26", Currency: "USD", SourceName: "SEC",
 		FundamentalMetrics: fundamentals.FundamentalMetrics{Revenue: &rev, Shares: &sh},
 	}}
-	e := &env{client: &fakeClient{text: goodOutput, in: 40000, out: 5000}, assets: as, vals: vals, notes: notes, sets: sets, now: &now, us: us.ID, br: br.ID, fund: fund}
-	d := Deps{Conn: conn, Assets: as, Settings: sets, Thesis: th, Valuation: vals, Research: notes, Fundamentals: fund, US: fakeUS{}, BR: fakeBR{}, Clock: clock}
+	e := &env{conn: conn, client: &fakeClient{text: goodOutput, in: 40000, out: 5000}, assets: as, vals: vals, notes: notes, sets: sets, now: &now, us: us.ID, br: br.ID, fund: fund}
+	d := Deps{Conn: conn, Assets: as, Settings: sets, Thesis: th, Valuation: vals, Research: notes, Fundamentals: fund, US: fakeUS{}, BR: fakeBR{}, Clock: clock, Lens: lens.NewService(conn, as, sets.Params, clock)}
+	e.lens = d.Lens.(*lens.Service)
 	if withKey {
 		d.Client = e.client
 	}
@@ -631,5 +637,183 @@ func TestApproveRangeOnlyWithoutScenarios(t *testing.T) {
 	man, err := e.vals.Get(ctx, *got.Approvals.RangeFairValue)
 	if err != nil || man.Method != valuation.MethodManual || man.ValuePerShare.String() != "180" || man.Currency != "USD" {
 		t.Fatalf("range fv = %+v %v", man, err)
+	}
+}
+
+const lensJSON = `, "lens": {
+  "peers": [], "normalized_net_income": 20, "unusual_items": 1, "sbc": 2, "gross_margin": 0.6, "forward_eps": 0,
+  "organic_growth": 0.12, "acquired_revenue_share": 0.02, "debt_purpose": "growth",
+  "source": "https://sec.test/10k.htm", "period_end": "2026-09-30"
+}}`
+
+func TestApproveLensInputs(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t, true)
+	e.client.text = strings.TrimSpace(goodOutput)
+	e.client.text = e.client.text[:len(e.client.text)-1] + lensJSON
+	run, err := e.svc.Run(ctx, e.us)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Output.Lens == nil {
+		t.Fatal("run lost its lens draft")
+	}
+	// A draft is not used until the investor approves it.
+	if v, _ := e.lens.ListInputs(ctx, e.us); len(v) != 0 {
+		t.Fatalf("inputs before approval = %d", len(v))
+	}
+	got, err := e.svc.Approve(ctx, run.ID, ApproveInput{LensInputs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Approvals.LensInputsID == nil {
+		t.Fatalf("approvals = %+v", got.Approvals)
+	}
+	v, _ := e.lens.ListInputs(ctx, e.us)
+	if len(v) != 1 || v[0].Status != "approved" || v[0].Inputs.DebtPurpose != "growth" || v[0].Inputs.AsOf.IsZero() {
+		t.Fatalf("inputs = %+v", v)
+	}
+	if _, err := e.svc.Approve(ctx, run.ID, ApproveInput{LensInputs: true}); !errors.Is(err, ErrConflict) {
+		t.Errorf("second approval err = %v", err)
+	}
+}
+
+func TestApproveLensNeedsLensInRun(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t, true)
+	run, err := e.svc.Run(ctx, e.us)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Approve(ctx, run.ID, ApproveInput{LensInputs: true}); !errors.Is(err, ErrValidation) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestInvalidLensDraftRejected(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t, true)
+	bad := strings.TrimSpace(goodOutput)
+	bad = bad[:len(bad)-1] + strings.Replace(lensJSON, `"debt_purpose": "growth"`, `"debt_purpose": "fun"`, 1)
+	e.client.text = bad
+	if _, err := e.svc.Run(ctx, e.us); err == nil {
+		t.Fatal("a lens with an unknown debt purpose must fail validation")
+	}
+}
+
+func TestRulesMentionLens(t *testing.T) {
+	for _, m := range []Mode{ModeAPI, ModeMCP} {
+		if r := Rules(m); !strings.Contains(r, "lens (optional)") || !strings.Contains(r, "eps_growth_3_5y") {
+			t.Errorf("mode %d: lens rules missing", m)
+		}
+	}
+}
+
+func TestApprovePEGFairValue(t *testing.T) {
+	ctx := context.Background()
+	pegLens := func(eps, growth string) string {
+		l := strings.Replace(lensJSON, `"forward_eps": 0`, `"forward_eps": `+eps, 1)
+		if growth != "" {
+			l = strings.Replace(l, `"organic_growth"`, `"eps_growth_3_5y": `+growth+`, "organic_growth"`, 1)
+		}
+		return l
+	}
+	run := func(t *testing.T, e *env, lens string) Run {
+		t.Helper()
+		e.client.text = strings.TrimSpace(goodOutput)
+		e.client.text = e.client.text[:len(e.client.text)-1] + lens
+		r, err := e.svc.Run(ctx, e.us)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	t.Run("standard limit, written before the DCF", func(t *testing.T) {
+		e := setup(t, true)
+		r := run(t, e, pegLens("5", "0.2"))
+		got, err := e.svc.Approve(ctx, r.ID, ApproveInput{PEGFairValue: true, Scenarios: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Approvals.PEGFairValueID == nil || got.Approvals.DCFFairValueID == nil {
+			t.Fatalf("approvals = %+v", got.Approvals)
+		}
+		fv, err := e.vals.Get(ctx, *got.Approvals.PEGFairValueID)
+		if err != nil || fv.Method != valuation.MethodPEG || fv.ValuePerShare.String() != "100" {
+			t.Fatalf("peg fv = %+v, %v", fv, err)
+		}
+		if latest, err := e.vals.Latest(ctx, e.us); err != nil || latest.ID != *got.Approvals.DCFFairValueID {
+			t.Fatalf("latest = %+v, %v; the DCF must stay the newest", latest, err)
+		}
+		if _, err := e.svc.Approve(ctx, r.ID, ApproveInput{PEGFairValue: true}); !errors.Is(err, ErrConflict) {
+			t.Errorf("second approval err = %v", err)
+		}
+	})
+	t.Run("premium limit", func(t *testing.T) {
+		e := setup(t, true)
+		prem := true
+		if _, err := e.assets.Update(ctx, e.us, assets.UpdateInput{Premium: &prem}); err != nil {
+			t.Fatal(err)
+		}
+		r := run(t, e, pegLens("5", "0.2"))
+		got, err := e.svc.Approve(ctx, r.ID, ApproveInput{PEGFairValue: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fv, _ := e.vals.Get(ctx, *got.Approvals.PEGFairValueID); fv.ValuePerShare.String() != "110" {
+			t.Fatalf("premium peg value = %s", fv.ValuePerShare)
+		}
+	})
+	growthOf := func(t *testing.T, e *env, lens string) (string, map[string]any) {
+		t.Helper()
+		r := run(t, e, lens)
+		got, err := e.svc.Approve(ctx, r.ID, ApproveInput{PEGFairValue: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fv, err := e.vals.Get(ctx, *got.Approvals.PEGFairValueID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var in map[string]any
+		if err := json.Unmarshal(fv.Inputs, &in); err != nil {
+			t.Fatal(err)
+		}
+		return fv.Note, in
+	}
+	t.Run("2 year fallback", func(t *testing.T) {
+		e := setup(t, true)
+		lens := strings.Replace(pegLens("5", ""), `"organic_growth"`, `"eps_growth_2y": 0.1, "organic_growth"`, 1)
+		note, in := growthOf(t, e, lens)
+		if in["eps_growth"] != "0.1" || in["eps_growth_source"] != "consensus_2y" || !strings.Contains(note, "consensus 2-year") {
+			t.Fatalf("note %q inputs %v", note, in)
+		}
+	})
+	t.Run("historical fallback", func(t *testing.T) {
+		e := setup(t, true)
+		q := db.New(e.conn)
+		for end, v := range map[string]string{"2022-12-31": "100", "2025-12-31": "133.1"} {
+			if err := q.UpsertFundamentalFact(ctx, db.UpsertFundamentalFactParams{
+				AssetID: e.us, PeriodEnd: end, PeriodType: "annual", Concept: "net_income", Value: v, Source: "sec"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		note, in := growthOf(t, e, pegLens("5", ""))
+		if in["eps_growth"] != "0.1" || in["eps_growth_source"] != "historical" || !strings.Contains(note, "historical net income growth") {
+			t.Fatalf("note %q inputs %v", note, in)
+		}
+	})
+	for name, lens := range map[string]string{
+		"no lens":        "}",
+		"no growth":      pegLens("5", ""),
+		"no forward eps": pegLens("0", "0.2"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := setup(t, true)
+			r := run(t, e, lens)
+			if _, err := e.svc.Approve(ctx, r.ID, ApproveInput{PEGFairValue: true}); !errors.Is(err, ErrValidation) {
+				t.Errorf("err = %v", err)
+			}
+		})
 	}
 }

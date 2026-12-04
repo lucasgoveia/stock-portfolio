@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/shopspring/decimal"
@@ -201,7 +202,7 @@ func (s *Server) registerSubmit() {
 	props["summary"] = strProp("Optional research note (markdown) the investor can save as a note: the reasoning behind the analysis")
 	s.srv.AddTool(&mcp.Tool{
 		Name:        "submit_analysis",
-		Description: "Submit your analysis of an asset the app holds as a DRAFT the user reviews in the asset's AI analyst tab (nothing is applied automatically). Same structured output as the in-app analyst: catalysts, market size notes, bear/base/bull scenarios (with basis, start_margin, cash_conversion, tax_rate), new-business initiatives, a fair value range, a thesis check and sources. Cite every source by full URL: the ones the app did not serve are shown as external, unverified. The app records your client name, the model, the time and the filings you read in this session.",
+		Description: "Submit your analysis of an asset the app holds as a DRAFT the user reviews in the asset's AI analyst tab (nothing is applied automatically). Same structured output as the in-app analyst: catalysts, market size notes, bear/base/bull scenarios (with basis, start_margin, cash_conversion, tax_rate), new-business initiatives, a fair value range, a thesis check and sources, plus optional lens inputs: with forward_eps the app derives a PEG fair value (target PEG x EPS growth in percent x forward EPS, growth from eps_growth_3_5y, else eps_growth_2y, else historical net income growth from filings) the user can approve beside the DCF, so give the estimates when the evidence supports them. Cite every source by full URL: the ones the app did not serve are shown as external, unverified. The app records your client name, the model, the time and the filings you read in this session.",
 		InputSchema: object(props, "asset", "model", "catalysts", "market_size_notes", "scenarios", "initiatives", "fair_value_range", "thesis_check", "sources"),
 	}, raw(s.submitAnalysis))
 
@@ -310,5 +311,68 @@ func (s *Server) submitCandidate(ctx context.Context, req *mcp.CallToolRequest) 
 		"candidate_id": c.ID, "status": c.Status, "ticker": c.Ticker, "market": c.Market, "name": c.Name,
 		"external_sources": ext,
 		"message":          "Saved as candidate #" + strconv.FormatInt(c.ID, 10) + ". The user accepts or rejects it on the Watchlist page; nothing exists for it until they accept.",
+	})
+}
+
+func (s *Server) registerLensSubmit() {
+	peer := object(map[string]any{
+		"name":      strProp("Competitor name"),
+		"growth_4q": numProp("Revenue growth, last four quarters vs the prior four (fraction, 0.12 = 12%)"),
+		"growth_2y": numProp("Revenue growth, last two years annualized (fraction)"),
+	}, "name", "growth_4q", "growth_2y")
+	props := map[string]any{
+		"asset":                  strProp("Ticker of an asset in the app (a BDR is judged on its linked underlying)"),
+		"peers":                  map[string]any{"type": "array", "minItems": 3, "maxItems": 5, "items": peer, "description": "3 to 5 direct competitors"},
+		"normalized_net_income":  numProp("Normalized (non-GAAP) net income, same period and currency as the filings"),
+		"unusual_items":          numProp("Unusual items in pre-tax income (signed)"),
+		"sbc":                    numProp("Stock-based compensation expense"),
+		"gross_margin":           numProp("Gross margin as a fraction"),
+		"forward_eps":            numProp("Consensus next-year EPS, in the reporting currency of the filings"),
+		"eps_growth_3_5y":        numProp("Consensus 3 to 5 year EPS growth rate as a fraction; omit when no multi-year estimate exists (never put a shorter-horizon figure here)"),
+		"eps_growth_2y":          numProp("Consensus 2 year EPS growth, annualized, as a fraction; the PEG fallback when there is no 3 to 5 year estimate. Omit when unknown (the app then uses historical net income growth from filings)"),
+		"forward_revenue_ntm":    numProp("Consensus next-twelve-month revenue; needed for tactical (bet) assets"),
+		"organic_growth":         numProp("Organic revenue growth as a fraction, excluding acquisitions"),
+		"acquired_revenue_share": numProp("Share of revenue growth bought through acquisitions, as a fraction"),
+		"growth_capex":           numProp("Optional growth capex; omit to use capex minus maintenance capex"),
+		"debt_purpose":           map[string]any{"type": "string", "enum": []string{"growth", "buybacks", "dividends", "losses"}, "description": "What the debt funds"},
+		"source":                 strProp("Where every number comes from: URLs or document titles"),
+		"as_of":                  strProp("YYYY-MM-DD date the estimates were read"),
+		"period_end":             strProp("YYYY-MM-DD end of the latest reported quarter the inputs cover"),
+	}
+	s.srv.AddTool(&mcp.Tool{
+		Name:        "submit_lens_inputs",
+		Description: "Submit analyst-researched inputs of the growth-quality lens (peers, normalized income, unusual items, SBC, gross margin, forward EPS and 3-5 year (else 2 year) EPS growth, organic growth, debt purpose, each with its source) as a DRAFT. The investor approves it in the app before the lens uses it. Hard numbers (debt, cash, capex, D&A, shares, revenue, income) come from filings, never from you.",
+		InputSchema: object(props, "asset", "peers", "normalized_net_income", "unusual_items", "sbc", "gross_margin", "forward_eps", "organic_growth", "acquired_revenue_share", "debt_purpose", "source", "as_of", "period_end"),
+	}, raw(s.submitLensInputs))
+}
+
+func (s *Server) submitLensInputs(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	var in struct {
+		Asset string `json:"asset"`
+		engine.AnalystInputs
+		AsOf      string `json:"as_of"`
+		PeriodEnd string `json:"period_end"`
+	}
+	if err := decode(req.Params.Arguments, &in); err != nil {
+		return nil, err
+	}
+	a, err := s.requireAsset(ctx, in.Asset, "")
+	if err != nil {
+		return nil, err
+	}
+	asOf, err1 := time.Parse("2006-01-02", in.AsOf)
+	periodEnd, err2 := time.Parse("2006-01-02", in.PeriodEnd)
+	if err1 != nil || err2 != nil {
+		return nil, errors.New("as_of and period_end must be YYYY-MM-DD")
+	}
+	data := in.AnalystInputs
+	data.AsOf, data.PeriodEnd = asOf, periodEnd
+	v, err := s.d.Lens.CreateDraft(ctx, a.ID, data)
+	if err != nil {
+		return nil, err
+	}
+	return jsonResult(map[string]any{
+		"inputs_id": v.ID, "version": v.Version, "status": v.Status, "asset_id": a.ID, "ticker": a.Ticker,
+		"message": fmt.Sprintf("Saved as lens inputs draft #%d. The investor approves it in the app; the lens ignores drafts.", v.ID),
 	})
 }

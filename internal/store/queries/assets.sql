@@ -34,3 +34,8 @@ UPDATE assets SET underlying_asset_id = sqlc.narg('underlying_asset_id'), bdr_ra
     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 WHERE id = sqlc.arg('id')
 RETURNING *;
+
+-- name: SetAssetPremium :one
+UPDATE assets SET premium = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+WHERE id = ?
+RETURNING *;

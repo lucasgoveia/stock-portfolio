@@ -56,6 +56,21 @@ func TestValuationAPI(t *testing.T) {
 	if code != 201 || r["value_per_share"] != "20" {
 		t.Fatalf("create manual: %d %v", code, r)
 	}
+	code, r, _ = do(t, h, "POST", "/api/assets/1/fair-values", `{"method":"peg","value_per_share":"100","as_of":"2026-11-01","inputs":{"forward_eps":"5","eps_growth_3_5y":"0.20","target_peg":"1"}}`)
+	if code != 201 || r["method"] != "peg" || r["value_per_share"] != "100" {
+		t.Fatalf("create peg: %d %v", code, r)
+	}
+	for name, body := range map[string]string{
+		"mismatch":     `{"method":"peg","value_per_share":"90","inputs":{"forward_eps":"5","eps_growth_3_5y":"0.20","target_peg":"1"}}`,
+		"zero eps":     `{"method":"peg","value_per_share":"100","inputs":{"forward_eps":"0","eps_growth_3_5y":"0.20","target_peg":"1"}}`,
+		"missing peg":  `{"method":"peg","value_per_share":"100","inputs":{"forward_eps":"5","eps_growth_3_5y":"0.20"}}`,
+		"no inputs":    `{"method":"peg","value_per_share":"100"}`,
+		"negative peg": `{"method":"peg","value_per_share":"100","inputs":{"forward_eps":"5","eps_growth_3_5y":"0.20","target_peg":"-1"}}`,
+	} {
+		if code, _, _ := do(t, h, "POST", "/api/assets/1/fair-values", body); code != 400 {
+			t.Fatalf("peg %s: %d", name, code)
+		}
+	}
 	if code, _, _ := do(t, h, "POST", "/api/assets/1/fair-values", `{"method":"manual"}`); code != 400 {
 		t.Fatalf("manual without value: %d", code)
 	}
@@ -67,7 +82,7 @@ func TestValuationAPI(t *testing.T) {
 		t.Fatalf("latest: %d %v", code, r)
 	}
 	code, _, list := do(t, h, "GET", "/api/assets/1/fair-values", "")
-	if code != 200 || len(list) != 2 {
+	if code != 200 || len(list) != 3 {
 		t.Fatalf("list: %d %v", code, list)
 	}
 	if code, _, _ := do(t, h, "DELETE", "/api/fair-values/1", ""); code != 204 {

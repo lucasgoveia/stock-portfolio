@@ -4,7 +4,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// Valuation helpers (spec §12.1): reverse DCF, Bazin and Graham. They are
+// Valuation helpers (spec §12.1): reverse DCF, Bazin, Graham and PEG. They are
 // informational or seed a manual fair value version; none of them replaces the
 // scenario DCF.
 
@@ -30,6 +30,17 @@ func Graham(eps, bvps decimal.Decimal) (decimal.Decimal, bool) {
 		return zero, false
 	}
 	return sqrt(grahamMultiplier.Mul(eps).Mul(bvps)).Round(DCFValuePrecision), true
+}
+
+// PEGFairValue returns target PEG x EPS growth in percent x forward EPS: the
+// forward P/E the target PEG allows, times forward EPS. epsGrowth is a fraction
+// (0.20 is 20%, as the lens stores it). ok is false when any input is not
+// positive.
+func PEGFairValue(forwardEPS, epsGrowth, targetPEG decimal.Decimal) (decimal.Decimal, bool) {
+	if !forwardEPS.IsPositive() || !epsGrowth.IsPositive() || !targetPEG.IsPositive() {
+		return zero, false
+	}
+	return targetPEG.Mul(epsGrowth.Mul(decimal.NewFromInt(100))).Mul(forwardEPS).Round(DCFValuePrecision), true
 }
 
 // sqrt is Newton's method on decimals, for x > 0.

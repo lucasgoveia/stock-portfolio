@@ -23,6 +23,7 @@ import (
 	"github.com/lucasgoveia/stock-portfolio/internal/candidates"
 	"github.com/lucasgoveia/stock-portfolio/internal/cash"
 	"github.com/lucasgoveia/stock-portfolio/internal/fundamentals"
+	"github.com/lucasgoveia/stock-portfolio/internal/lens"
 	"github.com/lucasgoveia/stock-portfolio/internal/marketdata"
 	"github.com/lucasgoveia/stock-portfolio/internal/money"
 	"github.com/lucasgoveia/stock-portfolio/internal/portfolio"
@@ -79,6 +80,7 @@ type fakeBR struct{ registers int }
 func (f *fakeBR) Register(context.Context) ([]marketdata.RegisterEntry, error) {
 	f.registers++
 	return []marketdata.RegisterEntry{
+		{CNPJ: cnpjRADL, Name: "RAIA DROGASIL S.A. (old)", Situation: "CANCELADA"}, // old row first: lookup must prefer ATIVO
 		{CNPJ: cnpjRADL, Name: "RAIA DROGASIL S.A.", Situation: "ATIVO", IssuerSituation: "FASE OPERACIONAL"},
 		{CNPJ: cnpjWEG, Name: "WEG S.A.", Situation: "ATIVO", IssuerSituation: "FASE OPERACIONAL"},
 	}, nil
@@ -117,6 +119,7 @@ type harness struct {
 	as    *assets.Service
 	an    *analyst.Service
 	cands *candidates.Service
+	lens  *lens.Service
 	sets  *settings.Service
 	notes *research.Service
 	now   *time.Time
@@ -148,7 +151,8 @@ func newHarness(t *testing.T) *harness {
 		Ratings: rat, Valuation: vals, Thesis: th, Research: notes, Alerts: al, Settings: sets, Now: clock})
 	an := analyst.NewService(analyst.Deps{Conn: conn, Assets: as, Settings: sets, Thesis: th, Valuation: vals, Research: notes, Fundamentals: fund, Clock: clock})
 	cands := candidates.NewService(conn, as, an, clock)
-	h := &harness{t: t, conn: conn, us: &fakeUS{}, br: &fakeBR{}, as: as, an: an, cands: cands, sets: sets, notes: notes, now: &now}
+	lensSvc := lens.NewService(conn, as, sets.Params, clock)
+	h := &harness{t: t, conn: conn, us: &fakeUS{}, br: &fakeBR{}, as: as, an: an, cands: cands, lens: lensSvc, sets: sets, notes: notes, now: &now}
 	h.petr, err = as.Create(ctx, assets.CreateInput{Ticker: "PETR4", Name: "Petrobras", Market: "B3", Kind: "stock", CNPJ: cnpjOK})
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +164,7 @@ func newHarness(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 	h.srv = New(Deps{Conn: conn, Assets: as, Settings: sets, Thesis: th, Valuation: vals, Research: notes, Ratings: rat, Fundamentals: fund,
-		Portfolio: pf, Alerts: al, Tracking: track, Analyst: an, Candidates: cands, US: h.us, BR: h.br, Clock: clock,
+		Portfolio: pf, Alerts: al, Tracking: track, Analyst: an, Candidates: cands, Lens: lensSvc, US: h.us, BR: h.br, Clock: clock,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	ct, st := mcp.NewInMemoryTransports()
 	if _, err := h.srv.MCP().Connect(ctx, st, nil); err != nil {
@@ -231,9 +235,18 @@ func TestListToolsAndPrompts(t *testing.T) {
 	}
 	sort.Strings(got)
 	want := []string{"get_asset_context", "get_financials", "get_portfolio_snapshot", "get_price_history", "list_alerts", "list_assets", "list_filings",
-		"lookup_company", "preview_contribution_plan", "preview_scenario_dcf", "read_filing", "reverse_dcf", "submit_analysis", "submit_candidate"}
+		"lookup_company", "preview_contribution_plan", "preview_scenario_dcf", "read_filing", "reverse_dcf", "submit_analysis", "submit_candidate", "submit_lens_inputs"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("tools = %v\nwant %v", got, want)
+	}
+	for _, tl := range tools.Tools {
+		if tl.Name != "submit_analysis" {
+			continue
+		}
+		schema, _ := json.Marshal(tl.InputSchema)
+		if !strings.Contains(tl.Description, "PEG fair value") || !strings.Contains(string(schema), "PEG fair value") {
+			t.Errorf("submit_analysis does not mention the PEG fair value: %s", tl.Description)
+		}
 	}
 	prompts, err := h.cs.ListPrompts(ctx, nil)
 	if err != nil {
@@ -271,7 +284,7 @@ func TestPromptsShareRulesWithTheInAppAnalyst(t *testing.T) {
 	}
 	// The analysis rules are one source: both modes carry the same text.
 	api, mcpRules := analyst.SystemPrompt(analyst.ModeAPI), analyst.Rules(analyst.ModeMCP)
-	for _, w := range []string{"- Scenarios: exactly bear, base and bull", "- initiatives:", "- thesis_check:"} {
+	for _, w := range []string{"- Scenarios: exactly bear, base and bull", "- initiatives:", "- thesis_check:", "PEG fair value"} {
 		if !strings.Contains(api, w) || !strings.Contains(mcpRules, w) {
 			t.Errorf("rule %q is not shared", w)
 		}
@@ -702,5 +715,33 @@ func TestUSCandidateFromNote(t *testing.T) {
 	a, _ := h.as.Get(ctx, *acc.AssetID)
 	if a.Cik != "0000320193" || a.Currency != "USD" {
 		t.Errorf("asset = %+v", a)
+	}
+}
+
+func TestSubmitLensInputsIsADraft(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	args := map[string]any{
+		"asset": "PETR4",
+		"peers": []any{
+			map[string]any{"name": "A", "growth_4q": 0.05, "growth_2y": 0.05},
+			map[string]any{"name": "B", "growth_4q": 0.04, "growth_2y": 0.06},
+			map[string]any{"name": "C", "growth_4q": 0.06, "growth_2y": 0.04},
+		},
+		"normalized_net_income": 20, "unusual_items": 1, "sbc": 2, "gross_margin": 0.6, "forward_eps": 1,
+		"eps_growth_3_5y": 0.25, "organic_growth": 0.1, "acquired_revenue_share": 0, "debt_purpose": "growth",
+		"source": "consensus, company IR", "as_of": "2026-11-18", "period_end": "2026-09-30",
+	}
+	out := jsonMap(t, h.ok("submit_lens_inputs", args)[0])
+	if out["status"] != "draft" {
+		t.Fatalf("status = %v", out["status"])
+	}
+	ev, err := h.lens.Current(ctx, h.petr.ID)
+	if err != nil || ev.Result.Reason != "no approved analyst inputs" {
+		t.Fatalf("a draft must not be used: %+v %v", ev.Result, err)
+	}
+	args["debt_purpose"] = "fun"
+	if msg := h.fail("submit_lens_inputs", args); !strings.Contains(msg, "debt_purpose") {
+		t.Fatalf("msg = %q", msg)
 	}
 }

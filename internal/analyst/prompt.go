@@ -53,7 +53,11 @@ func Rules(m Mode) string {
 	if m == ModeMCP {
 		src = rulesSourcesMCP
 	}
-	return "Rules:\n" + src + "\n" + rulesAnalysis
+	lensRules := rulesLensAPI
+	if m == ModeMCP {
+		lensRules = rulesLensMCP
+	}
+	return "Rules:\n" + src + "\n" + rulesAnalysis + "\n" + rulesLensCommon + " " + lensRules
 }
 
 // SystemPrompt is the full system prompt of the in-app analyst.
@@ -117,12 +121,15 @@ func userPrompt(in Inputs) string {
 // capmText renders the CAPM breakdown, all rates as fractions like discount_rate.
 func capmText(c *capm.CostOfEquity) string {
 	if c == nil {
-		return "Not available: the asset has no stored beta or its market no risk-free rate. Choose a discount rate and justify it.\n"
+		return "Not available: the asset has no stored beta. Choose a discount rate and justify it.\n"
 	}
-	floor := ""
-	if c.Floored {
-		floor = fmt.Sprintf(" The CAPM result was below the floor, so the rate is risk-free + %s minimum premium.", c.MinPremium)
-	}
-	return fmt.Sprintf("Cost of equity %s = risk-free %s (as of %s) + adjusted beta %s x equity risk premium %s. Adjusted beta = 0.67 x raw beta %s (%s weekly, as of %s) + 0.33.%s\n",
-		c.Rate, c.RiskFree, c.RiskFreeDate, c.AdjBeta, c.ERP, c.RawBeta, c.BetaIndex, c.BetaDate, floor)
+	return fmt.Sprintf("Cost of equity %s = adjusted beta %s x equity risk premium %s. Adjusted beta = 0.67 x raw beta %s (%s weekly, as of %s) + 0.33. There is no risk-free rate in it and no floor: the policy rate (Selic, T-bond) is deliberately left out, so do not add one.\n",
+		c.Rate, c.AdjBeta, c.ERP, c.RawBeta, c.BetaIndex, c.BetaDate)
 }
+
+// rulesLensCommon describe the optional growth-quality lens draft, shared by both modes.
+const rulesLensCommon = `- lens (optional): a second evaluation of the company beside the DCF, which never changes the fair value. It tests market share against 3 to 5 direct competitors (peers, each with revenue growth over the last four quarters and the last two years as fractions), earnings quality (normalized_net_income, unusual_items inside pre-tax income, both for the latest fiscal year), dilution and debt (sbc, debt_purpose: what the company's debt funds, one of growth, buybacks, dividends, losses) and valuation (forward_eps, eps_growth_3_5y as the consensus 3 to 5 year EPS growth fraction, eps_growth_2y as the consensus 2 year EPS growth annualized, forward_revenue_ntm, organic_growth excluding acquisitions, acquired_revenue_share, gross_margin). Hard numbers such as debt, cash, capex, depreciation, share counts, revenue and income come from the app's filings data, so do not provide them. Put where every number comes from in "source" and the end of the latest reported quarter in "period_end" (YYYY-MM-DD). Never put a next-year or 2 year figure in eps_growth_3_5y: leave it out when there is no 3 to 5 year estimate, and give the 2 year consensus in eps_growth_2y instead. forward_eps and a growth figure also give a second fair value beside the DCF: the PEG fair value, target PEG x EPS growth in percent x forward EPS, which the investor can approve from the same lens inputs. The growth is eps_growth_3_5y, else eps_growth_2y, else historical net income growth the app computes from filings (never provide that one yourself). So give both the DCF scenarios and these figures whenever the evidence supports them, and make sure they are the real consensus figures because the PEG fair value is derived from them.`
+
+const rulesLensAPI = `For the lens, fill in only what the provided documents support (for example organic versus acquired growth, unusual items, stock-based compensation, gross margin and the purpose of the debt); you have no access to consensus estimates or competitor data, so give an empty peers list, forward_eps 0 and no eps_growth_3_5y, eps_growth_2y or forward_revenue_ntm. Leave the whole lens out when the documents support almost none of it.`
+
+const rulesLensMCP = `For the lens, research consensus estimates (forward EPS, the 3 to 5 year EPS growth and, when none exists, the 2 year EPS growth annualized, next-twelve-month revenue) and the competitors on the web, and propose 3 to 5 peers the investor can approve or replace. State every source by full URL.`

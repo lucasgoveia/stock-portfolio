@@ -25,6 +25,9 @@ const (
 	ConceptCapex        = "capex" // positive outflow for fixed and intangible assets
 	ConceptDA           = "depreciation_amortization"
 	ConceptDPS          = "dividends_per_share"
+	ConceptPretaxIncome = "pretax_income"
+	ConceptSBC          = "stock_based_compensation" // positive expense
+	ConceptInterest     = "interest_expense"         // positive
 )
 
 // Period types.

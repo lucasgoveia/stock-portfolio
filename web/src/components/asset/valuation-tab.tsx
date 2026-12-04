@@ -18,6 +18,9 @@ import {
   type ScenarioDraft,
   type ScenarioName,
 } from '@/components/asset/dcf-draft'
+import { LensInputs } from '@/components/asset/lens-inputs'
+import { LensPanel } from '@/components/asset/lens-panel'
+import { PEGFairValue } from '@/components/asset/peg-fair-value'
 import { Panel } from '@/components/asset/panel'
 import { Field, FormError, NativeSelect } from '@/components/form'
 import { ErrorBlock, LoadingBlock } from '@/components/query-state'
@@ -36,6 +39,7 @@ const METHOD: Record<string, string> = {
   graham: 'Graham',
   manual: 'Manual',
   target_price: 'Target price',
+  peg: 'PEG',
 }
 
 export function ValuationTab({ assetId, currency, price }: { assetId: number; currency: string; price?: string | null }) {
@@ -56,6 +60,8 @@ export function ValuationTab({ assetId, currency, price }: { assetId: number; cu
   }
   return (
     <div className="space-y-4">
+      <LensPanel assetId={assetId} />
+      <LensInputs assetId={assetId} />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Panel title="Fair value versions">
           {versions.isPending ? (
@@ -66,11 +72,13 @@ export function ValuationTab({ assetId, currency, price }: { assetId: number; cu
             <p className="text-muted-foreground text-sm">No fair value yet. Build a scenario DCF below or enter one by hand.</p>
           ) : (
             <ul className="divide-y">
-              {(versions.data ?? []).map((fv, i) => (
+              {(versions.data ?? []).map((fv, i, all) => (
                 <VersionRow
                   key={fv.id}
                   fv={fv}
-                  current={i === 0}
+                  // The newest version of each method is shown as current; the buy gate reads the newest overall.
+                  current={all.findIndex((x) => x.method === fv.method) === i}
+                  gate={i === 0 && all.some((x) => x.method !== fv.method)}
                   assetId={assetId}
                   price={price}
                   onLoad={() => loadIntoEditor(fv)}
@@ -81,6 +89,7 @@ export function ValuationTab({ assetId, currency, price }: { assetId: number; cu
         </Panel>
         <ManualFairValue assetId={assetId} currency={currency} />
       </div>
+      <PEGFairValue assetId={assetId} currency={currency} price={price} />
       <DCFEditor key={editorKey} assetId={assetId} currency={currency} price={price} initial={draft} fresh={!loaded} />
     </div>
   )
@@ -89,12 +98,15 @@ export function ValuationTab({ assetId, currency, price }: { assetId: number; cu
 function VersionRow({
   fv,
   current,
+  gate,
   assetId,
   price,
   onLoad,
 }: {
   fv: FairValue
   current: boolean
+  /** The newest version overall (read by the buy gate) while another method exists. */
+  gate: boolean
   assetId: number
   price?: string | null
   onLoad: () => void
@@ -120,6 +132,7 @@ function VersionRow({
           </span>
           {up && <span className="num text-sm">{up} vs price</span>}
           {fv.stale && <span className="text-breach text-xs font-medium">stale</span>}
+          {gate && <span className="text-muted-foreground text-xs">used by the buy gate</span>}
         </div>
         <div className="text-xs">
           {METHOD[fv.method] ?? humanize(fv.method)} · {fv.as_of}
@@ -384,8 +397,8 @@ function DCFEditor({
 
       <p className="text-muted-foreground mt-2 text-xs">
         {capm
-          ? `Discount rate default. ${capmHint(capm)} (risk-free as of ${capm.risk_free_date}, beta of ${Number(capm.raw_beta).toFixed(2)} vs ${capm.beta_index}). Type any rate you prefer.`
-          : `Discount rate defaults to ${fallbackDiscount(currency)}%: no beta or risk-free rate is stored for this asset yet.`}
+          ? `Discount rate default. ${capmHint(capm)} (beta of ${Number(capm.raw_beta).toFixed(2)} vs ${capm.beta_index}). Type any rate you prefer.`
+          : `Discount rate defaults to ${fallbackDiscount(currency)}%: no beta is stored for this asset yet.`}
       </p>
 
       <BasisTable scenarios={d.scenarios} hints={hints} onChange={setScenario} />

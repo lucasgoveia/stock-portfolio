@@ -17,6 +17,7 @@ import (
 	"github.com/lucasgoveia/stock-portfolio/internal/assets"
 	"github.com/lucasgoveia/stock-portfolio/internal/capm"
 	"github.com/lucasgoveia/stock-portfolio/internal/fundamentals"
+	"github.com/lucasgoveia/stock-portfolio/internal/lens"
 	"github.com/lucasgoveia/stock-portfolio/internal/marketdata"
 	"github.com/lucasgoveia/stock-portfolio/internal/portfolio"
 	"github.com/lucasgoveia/stock-portfolio/internal/ratings"
@@ -243,6 +244,9 @@ func (s *Server) registerTools() {
 		})
 	s.registerCompute()
 	s.registerSubmit()
+	if s.d.Lens != nil {
+		s.registerLensSubmit()
+	}
 }
 
 func jsonString(v any) (string, error) {
@@ -270,6 +274,7 @@ type assetContext struct {
 	Fundamentals     *fundamentals.FundamentalsPanel `json:"fundamentals,omitempty"`
 	CostOfEquity     *capm.CostOfEquity              `json:"cost_of_equity,omitempty"`
 	ExpectedVsActual *tracking.Comparison            `json:"expected_vs_actual,omitempty"`
+	Lens             *lens.Evaluation                `json:"growth_quality_lens,omitempty" doc:"Second evaluation beside the DCF: market share, earnings quality, dilution and debt, PEG or forward P/S"`
 	Notes            []research.Note                 `json:"research_notes"`
 	Alerts           []alerts.Alert                  `json:"open_alerts"`
 	AnalystRuns      []runSummary                    `json:"recent_analyst_runs"`
@@ -321,6 +326,13 @@ func (s *Server) assetContext(ctx context.Context, a db.Asset) assetContext {
 		out.ExpectedVsActual = &c
 	} else {
 		skip("expected vs actual", err)
+	}
+	if s.d.Lens != nil {
+		if ev, err := s.d.Lens.Current(ctx, a.ID); err == nil {
+			out.Lens = &ev
+		} else {
+			skip("growth-quality lens", err)
+		}
 	}
 	if ns, err := s.d.Research.List(ctx, a.ID); err == nil {
 		if len(ns) > 15 {

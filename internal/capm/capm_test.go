@@ -43,34 +43,22 @@ func TestForAsset(t *testing.T) {
 		t.Fatalf("empty: ok=%v err=%v", ok, err)
 	}
 	beta(amd, "2.18")
-	if _, ok, err := svc.ForAsset(ctx, amd); ok || err != nil {
-		t.Fatalf("beta without rf: ok=%v err=%v", ok, err)
-	}
-	// Latest risk-free date wins.
-	for date, rate := range map[string]string{"2026-11-14": "0.0400", "2026-11-17": "0.0412"} {
-		if err := q.UpsertRiskFreeRate(ctx, db.UpsertRiskFreeRateParams{Code: "US", RefDate: date, Rate: rate}); err != nil {
-			t.Fatal(err)
-		}
-	}
 	b, ok, err := svc.ForAsset(ctx, amd)
 	if err != nil || !ok {
 		t.Fatalf("amd: ok=%v err=%v", ok, err)
 	}
-	// 0.0412 + (0.67 x 2.18 + 0.33) x 0.05 = 0.0412 + 1.7906 x 0.05 = 0.13073 -> 0.1307
-	if !b.Rate.Equal(dec("0.1307")) || b.Floored || b.RiskFreeDate != "2026-11-17" || b.BetaDate != "2026-11-18" || !b.AdjBeta.Equal(dec("1.7906")) {
+	// (0.67 x 2.18 + 0.33) x 0.05 = 1.7906 x 0.05 = 0.08953 -> 0.0895; no risk-free, no floor.
+	if !b.Rate.Equal(dec("0.0895")) || b.BetaDate != "2026-11-18" || !b.AdjBeta.Equal(dec("1.7906")) {
 		t.Fatalf("amd = %+v", b)
 	}
 
 	beta(ko, "0.10")
 	b, _, _ = svc.ForAsset(ctx, ko)
-	if !b.Floored || !b.Rate.Equal(dec("0.0712")) { // floor 0.0412 + 0.03
+	if !b.Rate.Equal(dec("0.0199")) { // 0.397 x 0.05, nothing under it
 		t.Fatalf("ko = %+v", b)
 	}
 
-	// B3 uses its own rate and ERP setting.
-	if err := q.UpsertRiskFreeRate(ctx, db.UpsertRiskFreeRateParams{Code: "B3", RefDate: "2026-11-17", Rate: "0.1392"}); err != nil {
-		t.Fatal(err)
-	}
+	// B3 uses its own ERP setting.
 	beta(wege, "1")
 	v := settings.DefaultValuation()
 	v.ERPB3 = settings.Dec{Decimal: dec("0.06")}
@@ -78,7 +66,7 @@ func TestForAsset(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, ok, err = svc.ForAsset(ctx, wege)
-	if err != nil || !ok || !b.Rate.Equal(dec("0.1992")) || !b.ERP.Equal(dec("0.06")) {
+	if err != nil || !ok || !b.Rate.Equal(dec("0.0600")) || !b.ERP.Equal(dec("0.06")) {
 		t.Fatalf("wege = %+v ok=%v err=%v", b, ok, err)
 	}
 }

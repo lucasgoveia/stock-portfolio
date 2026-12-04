@@ -274,6 +274,11 @@ func parseDFP(zr *zip.Reader, cnpj string, year int) ([]FinancialPeriod, string,
 		if !financial {
 			set(p, ConceptEBIT, at(a, "3.05"))
 		}
+		set(p, ConceptPretaxIncome, at(a, "3.07"))
+		if v, ok := a["3.06.02"]; ok {
+			v = v.Abs()
+			set(p, ConceptInterest, &v)
+		}
 		if ni, ok := netIncome(rs); ok {
 			set(p, ConceptNetIncome, &ni)
 		}

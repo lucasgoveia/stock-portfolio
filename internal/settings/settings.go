@@ -148,16 +148,15 @@ type MCP struct {
 }
 
 // CAPMInputs holds the CAPM inputs of the default discount rate (spec §5):
-// cost of equity = rf + adjusted beta x ERP, never below rf + MinEquityPremium.
+// cost of equity = adjusted beta x ERP (no risk-free base, no floor).
 type CAPMInputs struct {
-	ERPUS            Dec `json:"erp_us" doc:"Equity risk premium for US stocks (fraction)"`
-	ERPB3            Dec `json:"erp_b3" doc:"Equity risk premium for B3 stocks (fraction)"`
-	MinEquityPremium Dec `json:"min_equity_premium" doc:"Lowest premium of the cost of equity over the risk-free rate (fraction)"`
+	ERPUS Dec `json:"erp_us" doc:"Equity risk premium for US stocks (fraction)"`
+	ERPB3 Dec `json:"erp_b3" doc:"Equity risk premium for B3 stocks (fraction)"`
 }
 
-// DefaultValuation returns the defaults: 5% ERP in both markets, 3% floor.
+// DefaultValuation returns the defaults: 5% ERP for US, 2.5% for B3.
 func DefaultValuation() CAPMInputs {
-	return CAPMInputs{ERPUS: d("0.05"), ERPB3: d("0.025"), MinEquityPremium: d("0.03")}
+	return CAPMInputs{ERPUS: d("0.05"), ERPB3: d("0.025")}
 }
 
 // Validate checks ranges.
@@ -165,7 +164,6 @@ func (v CAPMInputs) Validate() error {
 	var c check
 	c.frac("erp_us", v.ERPUS, false)
 	c.frac("erp_b3", v.ERPB3, false)
-	c.frac("min_equity_premium", v.MinEquityPremium, false)
 	return c.err()
 }
 
@@ -539,7 +537,7 @@ func (s *Service) Params(ctx context.Context) (engine.Params, error) {
 	if err != nil {
 		return engine.Params{}, err
 	}
-	return engine.Params{
+	p := engine.Params{
 		Weights: engine.DefaultWeights(),
 		RawBase: a.RawBase.Decimal, RawSlope: a.RawSlope.Decimal, ClampMin: a.ClampMin.Decimal, ClampMax: a.ClampMax.Decimal,
 		BandLowerMult: a.BandLowerMult.Decimal, BandUpperMult: a.BandUpperMult.Decimal, BandUpperCap: a.BandUpperCap.Decimal,
@@ -553,7 +551,14 @@ func (s *Service) Params(ctx context.Context) (engine.Params, error) {
 		BetterScoreDelta: a.BetterScoreDelta.Decimal, BetterUpsideDelta: a.BetterUpsideDelta.Decimal,
 		TacticalMaxLoss: t.MaxLoss.Decimal, TacticalMinSize: t.MinSize.Decimal, TacticalMaxSize: t.MaxSize.Decimal,
 		TacticalMaxOpen: t.MaxOpen,
-	}, nil
+	}
+	d := engine.DefaultParams()
+	// The growth-quality lens thresholds are not user settings yet: keep the defaults.
+	p.MarketShareWatchBand, p.EarningsQualityPass, p.EarningsQualityWatch = d.MarketShareWatchBand, d.EarningsQualityPass, d.EarningsQualityWatch
+	p.DilutionPass, p.DilutionWatch, p.SBCMaxRevenue, p.DebtMaxOwnerFCFMultiple = d.DilutionPass, d.DilutionWatch, d.SBCMaxRevenue, d.DebtMaxOwnerFCFMultiple
+	p.PEGLimit, p.PEGPremiumLimit, p.BetMinOrganicGrowth, p.BetMinGrossMargin = d.PEGLimit, d.PEGPremiumLimit, d.BetMinOrganicGrowth, d.BetMinGrossMargin
+	p.BetMaxFwdPSPerGrowth, p.LensAvoidMargin, p.LensStaleDays, p.LensCoreMinPositiveYears = d.BetMaxFwdPSPerGrowth, d.LensAvoidMargin, d.LensStaleDays, d.LensCoreMinPositiveYears
+	return p, nil
 }
 
 // TaxParams returns the B3 tax rules.

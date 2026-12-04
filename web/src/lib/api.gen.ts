@@ -365,6 +365,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{id}/lens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Growth-quality lens result of an asset now (not recorded); a BDR is judged on its underlying */
+        get: operations["getLens"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{id}/lens/evaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Evaluate the lens and keep the result in the asset's history */
+        post: operations["evaluateLens"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{id}/lens/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recorded lens results, newest first */
+        get: operations["listLensHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{id}/lens/inputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Analyst inputs versions of the lens, newest first */
+        get: operations["listLensInputs"];
+        put?: never;
+        /** Store analyst-researched lens inputs as a draft; they are used only after approval */
+        post: operations["createLensInputsDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{id}/notes": {
         parameters: {
             query?: never;
@@ -1039,6 +1108,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/lens/inputs/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a draft so the lens uses it */
+        post: operations["approveLensInputs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lens/inputs/{id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discard a draft */
+        post: operations["discardLensInputs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mcp/setup": {
         parameters: {
             query?: never;
@@ -1643,6 +1746,26 @@ export interface components {
             /** @description BRL */
             amount: string;
         };
+        AnalystInputs: {
+            acquired_revenue_share: string;
+            /** Format: date-time */
+            as_of: string;
+            debt_purpose: string;
+            eps_growth_2y?: string;
+            eps_growth_3_5y?: string;
+            forward_eps: string;
+            forward_revenue_ntm?: string;
+            gross_margin: string;
+            growth_capex?: string;
+            normalized_net_income: string;
+            organic_growth: string;
+            peers: components["schemas"]["LensPeer"][] | null;
+            /** Format: date-time */
+            period_end: string;
+            sbc: string;
+            source: string;
+            unusual_items: string;
+        };
         AnalystRun: {
             approvals: components["schemas"]["Approvals"];
             /** Format: int64 */
@@ -1693,8 +1816,18 @@ export interface components {
             catalysts: number[] | null;
             /** Format: int64 */
             dcf_fair_value_id?: number;
+            /**
+             * Format: int64
+             * @description Approved growth-quality lens inputs version
+             */
+            lens_inputs_id?: number;
             market_size: boolean;
             note_ids: number[] | null;
+            /**
+             * Format: int64
+             * @description PEG fair value version made from the lens inputs
+             */
+            peg_fair_value_id?: number;
             /** Format: int64 */
             range_fair_value_id?: number;
             summary?: boolean;
@@ -1705,8 +1838,12 @@ export interface components {
             catalysts?: number[] | null;
             /** @description Keep the fair value range: stored with the scenario DCF version when the run has scenarios, otherwise a manual version at the midpoint */
             fair_value_range?: boolean;
+            /** @description Approve the growth-quality lens inputs: the lens uses them from now on */
+            lens_inputs?: boolean;
             /** @description Save the market size notes as a note */
             market_size?: boolean;
+            /** @description Create a PEG fair value version from the lens forward EPS and growth (consensus 3-5 years, else consensus 2 years, else historical net income growth from filings), at the PEG limit (premium limit when the asset is flagged premium) */
+            peg_fair_value?: boolean;
             /** @description Create a scenario DCF fair value version */
             scenarios?: boolean;
             /** @description Save the research note as a note */
@@ -1731,6 +1868,8 @@ export interface components {
             /** @enum {string} */
             market: "B3" | "US";
             name: string;
+            /** @description Investor flag: growth-quality lens PEG limit is 1.1 instead of 1.0 */
+            premium: boolean;
             /** @enum {string} */
             sleeve: "core" | "tactical";
             /** @enum {string} */
@@ -1777,6 +1916,8 @@ export interface components {
             /** @description Empty string clears */
             cnpj?: string;
             name?: string;
+            /** @description Growth-quality lens: pay a premium (PEG limit 1.1 instead of 1.0) */
+            premium?: boolean;
             sleeve?: string;
             /**
              * Format: int64
@@ -1815,8 +1956,6 @@ export interface components {
             erp_b3: string;
             /** @description Equity risk premium for US stocks (fraction) */
             erp_us: string;
-            /** @description Lowest premium of the cost of equity over the risk-free rate (fraction) */
-            min_equity_premium: string;
         };
         Candidate: {
             /** Format: int64 */
@@ -1913,16 +2052,9 @@ export interface components {
             beta_index: string;
             /** @description Equity risk premium */
             erp: string;
-            /** @description True when the floor rf + min premium set the rate */
-            floored: boolean;
-            /** @description Floor of the premium over the risk-free rate */
-            min_premium: string;
             /** @description Cost of equity, annual fraction */
             rate: string;
             raw_beta: string;
-            risk_free: string;
-            /** @description Date of the risk-free observation */
-            risk_free_date: string;
         };
         DCFBase: {
             /** @description Year-0 base the margins apply to; the net income when earnings are modeled directly (margin 1) */
@@ -2011,6 +2143,19 @@ export interface components {
             /** @description Human-readable error message */
             error: string;
         };
+        Evaluation: {
+            /** Format: int64 */
+            asset_id: number;
+            evaluated_at: string;
+            /** Format: int64 */
+            inputs_id?: number;
+            /** Format: int64 */
+            inputs_version?: number;
+            premium: boolean;
+            result: components["schemas"]["LensResult"];
+            /** Format: int64 */
+            source_asset_id: number;
+        };
         Expectations: {
             /**
              * Format: int64
@@ -2042,11 +2187,11 @@ export interface components {
             currency?: string;
             /** @description Required when method is scenario_dcf */
             dcf?: components["schemas"]["DCFInput"];
-            /** @description How a bazin or graham value was computed (stored with the version) */
+            /** @description How a bazin, graham or peg value was computed (stored with the version). A peg version needs forward_eps, eps_growth (fraction, 0.20 is 20%) with eps_growth_source (consensus_3_5y, consensus_2y, historical or manual; the legacy eps_growth_3_5y alone is still accepted) and target_peg; value_per_share must equal target_peg x growth in percent x forward_eps */
             inputs?: {
                 [key: string]: unknown;
             };
-            /** @description scenario_dcf, bazin, graham, manual or target_price */
+            /** @description scenario_dcf, bazin, graham, manual, target_price or peg */
             method: string;
             note?: string;
             sources?: string[] | null;
@@ -2163,6 +2308,9 @@ export interface components {
             discount: string;
             fair_value_fresh: boolean;
             fair_value_set: boolean;
+            lens_advisory: boolean;
+            lens_evaluated: boolean;
+            lens_ok: boolean;
             opportunity: boolean;
             passed: boolean;
             price_ok: boolean;
@@ -2276,6 +2424,19 @@ export interface components {
             thesis?: components["schemas"]["ThesisInput"];
             ticker: string;
         };
+        InputsVersion: {
+            approved_at?: string;
+            /** Format: int64 */
+            asset_id: number;
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            inputs: components["schemas"]["AnalystInputs"];
+            /** @enum {string} */
+            status: "draft" | "approved" | "discarded";
+            /** Format: int64 */
+            version: number;
+        };
         Instrument: {
             currency: string;
             /** Format: int64 */
@@ -2296,6 +2457,75 @@ export interface components {
             label: string;
             name: string;
             source: string;
+        };
+        LensDraft: {
+            acquired_revenue_share: string;
+            /** @description YYYY-MM-DD; defaults to the approval date */
+            as_of?: string;
+            /** @enum {string} */
+            debt_purpose: "growth" | "buybacks" | "dividends" | "losses";
+            /** @description Consensus 2 year EPS growth, annualized; used when there is no 3 to 5 year estimate */
+            eps_growth_2y?: string;
+            /** @description Consensus 3 to 5 year EPS growth; omitted when no multi-year estimate exists */
+            eps_growth_3_5y?: string;
+            forward_eps: string;
+            forward_revenue_ntm?: string;
+            gross_margin: string;
+            growth_capex?: string;
+            normalized_net_income: string;
+            organic_growth: string;
+            /** @description 3 to 5 direct competitors with their revenue growth, or empty when not found */
+            peers: components["schemas"]["LensPeer"][] | null;
+            /** @description YYYY-MM-DD end of the latest reported quarter the inputs cover */
+            period_end: string;
+            sbc: string;
+            /** @description Where every number comes from */
+            source: string;
+            unusual_items: string;
+        };
+        LensHints: {
+            qualifies_for_premium: boolean;
+            suggest_tactical: boolean;
+        };
+        LensPeer: {
+            growth_2y: string;
+            growth_4q: string;
+            name: string;
+        };
+        LensResult: {
+            debt_class?: string;
+            forward_pe?: string;
+            hints: components["schemas"]["LensHints"];
+            maintenance_capex_estimated: boolean;
+            owner_fcf: string;
+            peg?: string;
+            peg_growth?: string;
+            /** @enum {string} */
+            peg_growth_source?: "consensus_3_5y" | "consensus_2y" | "historical";
+            reason?: string;
+            reported_fcf: string;
+            stale: boolean;
+            status: string;
+            steps: components["schemas"]["LensStep"][] | null;
+            track: string;
+            valuation: components["schemas"]["LensValuation"];
+            verdict?: string;
+        };
+        LensStep: {
+            name: string;
+            numbers?: {
+                [key: string]: string;
+            };
+            reason: string;
+            result: string;
+        };
+        LensValuation: {
+            kind: string;
+            limit: string;
+            overshoot?: string;
+            reason: string;
+            result: string;
+            value?: string;
         };
         MCP: {
             /**
@@ -2403,6 +2633,7 @@ export interface components {
             dcf_base?: components["schemas"]["DCFBase"];
             fair_value_range: components["schemas"]["FairValueRange"];
             initiatives?: components["schemas"]["Initiative"][] | null;
+            lens?: components["schemas"]["LensDraft"];
             market_size_notes: string;
             scenarios: components["schemas"]["Scenarios"];
             sources: components["schemas"]["Source"][] | null;
@@ -2477,6 +2708,7 @@ export interface components {
             group_weight: string;
             kind: string;
             last_sell?: string;
+            lens?: components["schemas"]["LensResult"];
             market: string;
             overvalued: boolean;
             price: string | null;
@@ -3914,6 +4146,170 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FundamentalsPanel"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getLens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Resource id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evaluation"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    evaluateLens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Resource id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evaluation"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listLensHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Resource id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Evaluation"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listLensInputs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Resource id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InputsVersion"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createLensInputsDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Resource id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalystInputs"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InputsVersion"];
                 };
             };
             /** @description Error */
@@ -5545,6 +5941,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    approveLensInputs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Resource id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InputsVersion"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    discardLensInputs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Resource id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InputsVersion"];
                 };
             };
             /** @description Error */

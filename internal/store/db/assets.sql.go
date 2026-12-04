@@ -13,7 +13,7 @@ import (
 const createAsset = `-- name: CreateAsset :one
 INSERT INTO assets (ticker, name, market, currency, kind, sleeve, status, benchmark, cnpj, cik, underlying_asset_id, bdr_ratio)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, ticker, name, market, currency, kind, sleeve, status, benchmark, cnpj, cik, underlying_asset_id, bdr_ratio, created_at, updated_at
+RETURNING id, ticker, name, market, currency, kind, sleeve, status, benchmark, cnpj, cik, underlying_asset_id, bdr_ratio, premium, created_at, updated_at
 `
 
 type CreateAssetParams struct {
@@ -61,6 +61,7 @@ func (q *Queries) CreateAsset(ctx context.Context, arg CreateAssetParams) (Asset
 		&i.Cik,
 		&i.UnderlyingAssetID,
 		&i.BdrRatio,
+		&i.Premium,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -68,7 +69,7 @@ func (q *Queries) CreateAsset(ctx context.Context, arg CreateAssetParams) (Asset
 }
 
 const getAsset = `-- name: GetAsset :one
-SELECT id, ticker, name, market, currency, kind, sleeve, status, benchmark, cnpj, cik, underlying_asset_id, bdr_ratio, created_at, updated_at FROM assets WHERE id = ?
+SELECT id, ticker, name, market, currency, kind, sleeve, status, benchmark, cnpj, cik, underlying_asset_id, bdr_ratio, premium, created_at, updated_at FROM assets WHERE id = ?
 `
 
 func (q *Queries) GetAsset(ctx context.Context, id int64) (Asset, error) {
@@ -88,6 +89,7 @@ func (q *Queries) GetAsset(ctx context.Context, id int64) (Asset, error) {
 		&i.Cik,
 		&i.UnderlyingAssetID,
 		&i.BdrRatio,
+		&i.Premium,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -95,7 +97,7 @@ func (q *Queries) GetAsset(ctx context.Context, id int64) (Asset, error) {
 }
 
 const listAssets = `-- name: ListAssets :many
-SELECT id, ticker, name, market, currency, kind, sleeve, status, benchmark, cnpj, cik, underlying_asset_id, bdr_ratio, created_at, updated_at FROM assets
+SELECT id, ticker, name, market, currency, kind, sleeve, status, benchmark, cnpj, cik, underlying_asset_id, bdr_ratio, premium, created_at, updated_at FROM assets
 WHERE (?1 IS NULL OR status = ?1)
   AND (?2 IS NULL OR sleeve = ?2)
   AND (?3 IS NULL OR market = ?3)
@@ -131,6 +133,7 @@ func (q *Queries) ListAssets(ctx context.Context, arg ListAssetsParams) ([]Asset
 			&i.Cik,
 			&i.UnderlyingAssetID,
 			&i.BdrRatio,
+			&i.Premium,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -147,11 +150,46 @@ func (q *Queries) ListAssets(ctx context.Context, arg ListAssetsParams) ([]Asset
 	return items, nil
 }
 
+const setAssetPremium = `-- name: SetAssetPremium :one
+UPDATE assets SET premium = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+WHERE id = ?
+RETURNING id, ticker, name, market, currency, kind, sleeve, status, benchmark, cnpj, cik, underlying_asset_id, bdr_ratio, premium, created_at, updated_at
+`
+
+type SetAssetPremiumParams struct {
+	Premium int64
+	ID      int64
+}
+
+func (q *Queries) SetAssetPremium(ctx context.Context, arg SetAssetPremiumParams) (Asset, error) {
+	row := q.db.QueryRowContext(ctx, setAssetPremium, arg.Premium, arg.ID)
+	var i Asset
+	err := row.Scan(
+		&i.ID,
+		&i.Ticker,
+		&i.Name,
+		&i.Market,
+		&i.Currency,
+		&i.Kind,
+		&i.Sleeve,
+		&i.Status,
+		&i.Benchmark,
+		&i.Cnpj,
+		&i.Cik,
+		&i.UnderlyingAssetID,
+		&i.BdrRatio,
+		&i.Premium,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const setAssetUnderlying = `-- name: SetAssetUnderlying :one
 UPDATE assets SET underlying_asset_id = ?1, bdr_ratio = ?2,
     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 WHERE id = ?3
-RETURNING id, ticker, name, market, currency, kind, sleeve, status, benchmark, cnpj, cik, underlying_asset_id, bdr_ratio, created_at, updated_at
+RETURNING id, ticker, name, market, currency, kind, sleeve, status, benchmark, cnpj, cik, underlying_asset_id, bdr_ratio, premium, created_at, updated_at
 `
 
 type SetAssetUnderlyingParams struct {
@@ -177,6 +215,7 @@ func (q *Queries) SetAssetUnderlying(ctx context.Context, arg SetAssetUnderlying
 		&i.Cik,
 		&i.UnderlyingAssetID,
 		&i.BdrRatio,
+		&i.Premium,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -192,7 +231,7 @@ UPDATE assets SET
     cik = COALESCE(?5, cik),
     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 WHERE id = ?6
-RETURNING id, ticker, name, market, currency, kind, sleeve, status, benchmark, cnpj, cik, underlying_asset_id, bdr_ratio, created_at, updated_at
+RETURNING id, ticker, name, market, currency, kind, sleeve, status, benchmark, cnpj, cik, underlying_asset_id, bdr_ratio, premium, created_at, updated_at
 `
 
 type UpdateAssetParams struct {
@@ -228,6 +267,7 @@ func (q *Queries) UpdateAsset(ctx context.Context, arg UpdateAssetParams) (Asset
 		&i.Cik,
 		&i.UnderlyingAssetID,
 		&i.BdrRatio,
+		&i.Premium,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -237,7 +277,7 @@ func (q *Queries) UpdateAsset(ctx context.Context, arg UpdateAssetParams) (Asset
 const updateAssetStatus = `-- name: UpdateAssetStatus :one
 UPDATE assets SET status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 WHERE id = ?
-RETURNING id, ticker, name, market, currency, kind, sleeve, status, benchmark, cnpj, cik, underlying_asset_id, bdr_ratio, created_at, updated_at
+RETURNING id, ticker, name, market, currency, kind, sleeve, status, benchmark, cnpj, cik, underlying_asset_id, bdr_ratio, premium, created_at, updated_at
 `
 
 type UpdateAssetStatusParams struct {
@@ -262,6 +302,7 @@ func (q *Queries) UpdateAssetStatus(ctx context.Context, arg UpdateAssetStatusPa
 		&i.Cik,
 		&i.UnderlyingAssetID,
 		&i.BdrRatio,
+		&i.Premium,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

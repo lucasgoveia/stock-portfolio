@@ -111,6 +111,8 @@ type UpdateInput struct {
 	// BDRRatio unless one is already stored.
 	UnderlyingAssetID *int64
 	BDRRatio          *string
+	// Premium is the investor flag that raises the lens PEG limit.
+	Premium *bool
 }
 
 // Filter restricts List results; empty fields are ignored.
@@ -371,6 +373,18 @@ func (s *Service) Update(ctx context.Context, id int64, in UpdateInput) (db.Asse
 		}
 		if _, err := s.q.SetAssetUnderlying(ctx, db.SetAssetUnderlyingParams{UnderlyingAssetID: under, BdrRatio: ratio, ID: id}); err != nil {
 			return db.Asset{}, fmt.Errorf("link underlying: %w", err)
+		}
+	}
+	if in.Premium != nil {
+		v := int64(0)
+		if *in.Premium {
+			v = 1
+		}
+		if _, err := s.q.SetAssetPremium(ctx, db.SetAssetPremiumParams{Premium: v, ID: id}); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return db.Asset{}, ErrNotFound
+			}
+			return db.Asset{}, fmt.Errorf("set premium: %w", err)
 		}
 	}
 	a, err := s.q.UpdateAsset(ctx, db.UpdateAssetParams{

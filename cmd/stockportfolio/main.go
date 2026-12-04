@@ -31,6 +31,7 @@ import (
 	"github.com/lucasgoveia/stock-portfolio/internal/dividends"
 	"github.com/lucasgoveia/stock-portfolio/internal/fundamentals"
 	"github.com/lucasgoveia/stock-portfolio/internal/jobs"
+	"github.com/lucasgoveia/stock-portfolio/internal/lens"
 	"github.com/lucasgoveia/stock-portfolio/internal/marketdata"
 	"github.com/lucasgoveia/stock-portfolio/internal/mcpserver"
 	"github.com/lucasgoveia/stock-portfolio/internal/performance"
@@ -128,9 +129,10 @@ func run() error {
 	if cfg.AnthropicAPIKey != "" {
 		aiClient = analyst.NewAnthropicClient(cfg.AnthropicAPIKey)
 	}
+	lensSvc := lens.NewService(conn, assetSvc, settingsSvc.Params, nil)
 	analystSvc := analyst.NewService(analyst.Deps{
 		Conn: conn, Assets: assetSvc, Settings: settingsSvc, Thesis: thesisSvc, Valuation: valuationSvc,
-		Research: researchSvc, Fundamentals: fundSvc, US: edgar, BR: cvm, Client: aiClient,
+		Research: researchSvc, Fundamentals: fundSvc, US: edgar, BR: cvm, Client: aiClient, Lens: lensSvc,
 	})
 	settingsSvc.UseUsage(analystSvc.MonthSpend)
 	candidateSvc := candidates.NewService(conn, assetSvc, analystSvc, nil)
@@ -138,7 +140,7 @@ func run() error {
 	fundSvc.OnRefresh(trackSvc.Evaluate)
 	portfolioSvc := portfolio.NewService(portfolio.Deps{
 		Conn: conn, Assets: assetSvc, Trades: tradeSvc, Cash: cashSvc, Rates: rateStore, Ratings: ratingSvc,
-		Valuation: valuationSvc, Thesis: thesisSvc, Research: researchSvc, Alerts: alertSvc, Tactical: tacticalSvc, Tax: taxSvc, Dividends: dividendSvc,
+		Valuation: valuationSvc, Thesis: thesisSvc, Research: researchSvc, Alerts: alertSvc, Tactical: tacticalSvc, Tax: taxSvc, Dividends: dividendSvc, Lens: lensSvc,
 		Settings: settingsSvc,
 	})
 	deps.Evaluators = []jobs.Evaluator{
@@ -158,7 +160,8 @@ func run() error {
 			Conn: conn, Assets: assetSvc, Settings: settingsSvc, Thesis: thesisSvc, Valuation: valuationSvc,
 			Research: researchSvc, Ratings: ratingSvc, Fundamentals: fundSvc, Portfolio: portfolioSvc,
 			Alerts: alertSvc, Tracking: trackSvc, Analyst: analystSvc, Candidates: candidateSvc,
-			US: edgar, BR: cvm, Quotes: marketdata.NewBrapi(nil, "", cfg.BrapiToken), USPrices: usPrices,
+			Lens: lensSvc,
+			US:   edgar, BR: cvm, Quotes: marketdata.NewBrapi(nil, "", cfg.BrapiToken), USPrices: usPrices,
 			Logger: slog.Default(),
 		})
 		slog.Info("mcp server on stdio", "db", cfg.DBPath)
@@ -219,6 +222,7 @@ func run() error {
 		api.WithCandidates(candidateSvc, analystSvc),
 		api.WithMCPSetup(mcpSetup(*cfgPath, cfg.DBPath)),
 		api.WithExpectedVsActual(trackSvc),
+		api.WithLens(lensSvc),
 		api.WithUI(web.Dist()),
 	), ReadHeaderTimeout: 10 * time.Second}
 	go func() {

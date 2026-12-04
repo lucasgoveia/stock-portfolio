@@ -53,6 +53,33 @@ func TestGraham(t *testing.T) {
 	}
 }
 
+func TestPEGFairValue(t *testing.T) {
+	tests := []struct {
+		name             string
+		eps, growth, peg string
+		want             string
+		wantOK           bool
+	}{
+		{"classic", "5", "0.20", "1", "100", true}, // fair P/E 20, times EPS 5
+		{"premium limit", "5", "0.20", "1.1", "110", true},
+		{"fraction growth", "2.5", "0.125", "0.8", "25", true}, // 0.8 x 12.5 x 2.5
+		{"rounds to 4 places", "1.111", "0.1", "1.0333", "11.48", true},
+		{"zero eps", "0", "0.2", "1", "0", false},
+		{"negative eps", "-1", "0.2", "1", "0", false},
+		{"zero growth", "5", "0", "1", "0", false},
+		{"negative growth", "5", "-0.1", "1", "0", false},
+		{"zero peg", "5", "0.2", "0", "0", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := PEGFairValue(d(tc.eps), d(tc.growth), d(tc.peg))
+			if ok != tc.wantOK || !got.Equal(d(tc.want)) {
+				t.Errorf("PEGFairValue = %s, %v; want %s, %v", got, ok, tc.want, tc.wantOK)
+			}
+		})
+	}
+}
+
 func TestReverseDCFRoundTrip(t *testing.T) {
 	base := ReverseDCFInput{
 		BaseRevenue: d("1000"), NetDebt: d("200"), Shares: d("100"),
