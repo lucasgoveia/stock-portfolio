@@ -214,6 +214,37 @@ func TestMissingFilingsAndETF(t *testing.T) {
 	}
 }
 
+func TestHistoricalGrowthFallback(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	noConsensus := e.good
+	noConsensus.EPSGrowth35Y = nil
+	draft, err := e.svc.CreateDraft(ctx, e.us, noConsensus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Approve(ctx, draft.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Flat net income: zero growth does not count, and is not a missing filing.
+	ev, err := e.svc.Current(ctx, e.us)
+	if err != nil || ev.Result.Reason != "no growth estimate" {
+		t.Fatalf("flat history: %+v %v", ev.Result, err)
+	}
+	if err := e.q.UpsertFundamentalFact(ctx, db.UpsertFundamentalFactParams{
+		AssetID: e.us, PeriodEnd: "2022-12-31", PeriodType: "annual", Concept: "net_income", Value: "10", Source: "sec"}); err != nil {
+		t.Fatal(err)
+	}
+	ev, err = e.svc.Current(ctx, e.us)
+	if err != nil || ev.Result.Status != engine.LensStatusEvaluated || ev.Result.PEGGrowthSource != engine.GrowthHistorical {
+		t.Fatalf("historical: %+v %v", ev.Result, err)
+	}
+	g, err := e.svc.HistoricalGrowth(ctx, e.us)
+	if err != nil || g == nil || !g.Equal(*ev.Result.PEGGrowth) || !g.Round(4).Equal(d("0.2599")) {
+		t.Fatalf("growth = %v %v", g, err)
+	}
+}
+
 func TestValidateInputs(t *testing.T) {
 	e := setup(t)
 	bad := e.good
@@ -230,6 +261,12 @@ func TestValidateInputs(t *testing.T) {
 	bad.Source = " "
 	if err := ValidateInputs(bad); !errors.Is(err, ErrValidation) {
 		t.Fatalf("source: %v", err)
+	}
+	bad = e.good
+	neg := d("-0.1")
+	bad.EPSGrowth2Y = &neg
+	if err := ValidateInputs(bad); !errors.Is(err, ErrValidation) {
+		t.Fatalf("negative 2y growth: %v", err)
 	}
 	if err := ValidateInputs(e.good); err != nil {
 		t.Fatal(err)

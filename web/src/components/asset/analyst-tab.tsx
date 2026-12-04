@@ -478,6 +478,7 @@ function RunView({ run, asset }: { run: Run; asset: Asset }) {
             <div><dt className="text-muted-foreground text-xs">SBC</dt><dd>{o.lens.sbc}</dd></div>
             <div><dt className="text-muted-foreground text-xs">Forward EPS</dt><dd>{o.lens.forward_eps}</dd></div>
             <div><dt className="text-muted-foreground text-xs">EPS growth 3-5y</dt><dd>{o.lens.eps_growth_3_5y ?? 'no estimate'}</dd></div>
+            <div><dt className="text-muted-foreground text-xs">EPS growth 2y</dt><dd>{o.lens.eps_growth_2y ?? 'no estimate'}</dd></div>
             <div><dt className="text-muted-foreground text-xs">Debt funds</dt><dd>{o.lens.debt_purpose}</dd></div>
           </dl>
           <p className="text-muted-foreground mt-2 text-xs">
@@ -487,9 +488,10 @@ function RunView({ run, asset }: { run: Run; asset: Asset }) {
             <Check checked={lensInputs || ap.lens_inputs_id != null} disabled={!open || ap.lens_inputs_id != null} onChange={setLensInputs}>
               Approve these as the lens inputs{ap.lens_inputs_id != null && ' (approved)'}
             </Check>
-            {Number(o.lens.forward_eps) > 0 && o.lens.eps_growth_3_5y != null && (
+            {/* Without a consensus figure the server may still use historical growth, or refuse. */}
+            {Number(o.lens.forward_eps) > 0 && (
               <Check checked={peg || ap.peg_fair_value_id != null} disabled={!open || ap.peg_fair_value_id != null} onChange={setPeg}>
-                Also save a PEG fair value from forward EPS and EPS growth{ap.peg_fair_value_id != null && ' (approved)'}
+                Also save a PEG fair value from forward EPS and growth (3-5y, else 2y, else historical){ap.peg_fair_value_id != null && ' (approved)'}
               </Check>
             )}
           </div>

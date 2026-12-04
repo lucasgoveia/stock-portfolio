@@ -1,4 +1,4 @@
-import { Check, X } from 'lucide-react'
+import { Check, Info, X } from 'lucide-react'
 
 import type { Schemas } from '@/lib/api'
 import { pct } from '@/lib/format'
@@ -7,9 +7,11 @@ import { cn } from '@/lib/utils'
 type Gate = Schemas['GateResult']
 
 /** The buy gate (spec 8.1): every check must pass before a buy is suggested. */
-function gateChecks(g: Gate, thesisStatus?: string): { label: string; ok: boolean; detail?: string }[] {
+type GateCheck = { label: string; ok: boolean; advisory?: boolean; detail?: string }
+
+function gateChecks(g: Gate, thesisStatus?: string): GateCheck[] {
   const tolerance = Number(g.tolerance)
-  const checks = [
+  const checks: GateCheck[] = [
     { label: 'Score at least 2.5', ok: g.score_ok, detail: Number(g.score) ? Number(g.score).toFixed(2) : 'not rated' },
     { label: 'Thesis not broken', ok: g.thesis_ok, detail: thesisStatus ? thesisStatus.replace('_', ' ') : 'no thesis' },
     { label: 'Fair value set', ok: g.fair_value_set },
@@ -25,7 +27,14 @@ function gateChecks(g: Gate, thesisStatus?: string): { label: string; ok: boolea
     },
   ]
   // Fifth check (growth-quality lens): shown only when evaluated; not evaluated never blocks.
-  if (g.lens_evaluated) checks.push({ label: 'Growth-quality lens in the buy zone', ok: g.lens_ok, detail: undefined })
+  // A verdict built on historical growth is advisory: shown, never blocks.
+  if (g.lens_evaluated)
+    checks.push({
+      label: 'Growth-quality lens in the buy zone',
+      ok: g.lens_ok,
+      advisory: g.lens_advisory && !g.lens_ok,
+      detail: g.lens_advisory ? 'advisory: historical growth' : undefined,
+    })
   return checks
 }
 
@@ -53,7 +62,9 @@ export function GateChecklist({ gate, error, thesisStatus }: { gate?: Gate; erro
       <ul className="space-y-1.5 text-sm">
         {gateChecks(gate, thesisStatus).map((c) => (
           <li key={c.label} className="flex items-center gap-2">
-            {c.ok ? (
+            {c.advisory ? (
+              <Info className="text-brass size-4 shrink-0" aria-label="fails, advisory only" />
+            ) : c.ok ? (
               <Check className="text-jade size-4 shrink-0" aria-label="passes" />
             ) : (
               <X className="text-breach size-4 shrink-0" aria-label="fails" />
@@ -75,8 +86,8 @@ export function GateDots({ gate }: { gate?: Gate }) {
       {gateChecks(gate).map((c) => (
         <span
           key={c.label}
-          title={`${c.label}: ${c.ok ? 'passes' : 'fails'}`}
-          className={cn('size-2 rounded-full', c.ok ? 'bg-jade' : 'bg-breach')}
+          title={`${c.label}: ${c.ok ? 'passes' : c.advisory ? 'fails, advisory only' : 'fails'}`}
+          className={cn('size-2 rounded-full', c.ok ? 'bg-jade' : c.advisory ? 'bg-brass' : 'bg-breach')}
         />
       ))}
     </span>

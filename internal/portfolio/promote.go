@@ -68,7 +68,7 @@ func (s *Service) Promote(ctx context.Context, assetID int64) (db.Asset, error) 
 			{g.ThesisOK, "thesis broken"},
 			{g.FairValueFresh, "no fresh fair value"},
 			{g.PriceOK, "price above " + g.BuyUpTo.StringFixed(2) + " (fair value plus tolerance)"},
-			{!g.LensEvaluated || g.LensOK, "growth-quality lens is not buy-zone"},
+			{!g.LensEvaluated || g.LensAdvisory || g.LensOK, "growth-quality lens is not buy-zone"},
 		} {
 			if !c.ok {
 				failed = append(failed, c.name)

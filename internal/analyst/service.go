@@ -95,6 +95,8 @@ type Deps struct {
 // LensStore keeps lens inputs the investor approved (internal/lens).
 type LensStore interface {
 	CreateApproved(ctx context.Context, assetID int64, in engine.AnalystInputs) (int64, error)
+	// HistoricalGrowth is the PEG growth fallback from the stored filings.
+	HistoricalGrowth(ctx context.Context, assetID int64) (*decimal.Decimal, error)
 }
 
 // Service runs and stores analyst runs.

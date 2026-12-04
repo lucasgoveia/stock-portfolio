@@ -1751,6 +1751,7 @@ export interface components {
             /** Format: date-time */
             as_of: string;
             debt_purpose: string;
+            eps_growth_2y?: string;
             eps_growth_3_5y?: string;
             forward_eps: string;
             forward_revenue_ntm?: string;
@@ -1841,7 +1842,7 @@ export interface components {
             lens_inputs?: boolean;
             /** @description Save the market size notes as a note */
             market_size?: boolean;
-            /** @description Create a PEG fair value version from the lens forward EPS and 3-5 year EPS growth, at the PEG limit (premium limit when the asset is flagged premium) */
+            /** @description Create a PEG fair value version from the lens forward EPS and growth (consensus 3-5 years, else consensus 2 years, else historical net income growth from filings), at the PEG limit (premium limit when the asset is flagged premium) */
             peg_fair_value?: boolean;
             /** @description Create a scenario DCF fair value version */
             scenarios?: boolean;
@@ -2186,7 +2187,7 @@ export interface components {
             currency?: string;
             /** @description Required when method is scenario_dcf */
             dcf?: components["schemas"]["DCFInput"];
-            /** @description How a bazin, graham or peg value was computed (stored with the version). A peg version needs forward_eps, eps_growth_3_5y (fraction, 0.20 is 20%) and target_peg; value_per_share must equal target_peg x growth in percent x forward_eps */
+            /** @description How a bazin, graham or peg value was computed (stored with the version). A peg version needs forward_eps, eps_growth (fraction, 0.20 is 20%) with eps_growth_source (consensus_3_5y, consensus_2y, historical or manual; the legacy eps_growth_3_5y alone is still accepted) and target_peg; value_per_share must equal target_peg x growth in percent x forward_eps */
             inputs?: {
                 [key: string]: unknown;
             };
@@ -2307,6 +2308,7 @@ export interface components {
             discount: string;
             fair_value_fresh: boolean;
             fair_value_set: boolean;
+            lens_advisory: boolean;
             lens_evaluated: boolean;
             lens_ok: boolean;
             opportunity: boolean;
@@ -2462,6 +2464,8 @@ export interface components {
             as_of?: string;
             /** @enum {string} */
             debt_purpose: "growth" | "buybacks" | "dividends" | "losses";
+            /** @description Consensus 2 year EPS growth, annualized; used when there is no 3 to 5 year estimate */
+            eps_growth_2y?: string;
             /** @description Consensus 3 to 5 year EPS growth; omitted when no multi-year estimate exists */
             eps_growth_3_5y?: string;
             forward_eps: string;
@@ -2495,6 +2499,9 @@ export interface components {
             maintenance_capex_estimated: boolean;
             owner_fcf: string;
             peg?: string;
+            peg_growth?: string;
+            /** @enum {string} */
+            peg_growth_source?: "consensus_3_5y" | "consensus_2y" | "historical";
             reason?: string;
             reported_fcf: string;
             stale: boolean;

@@ -87,7 +87,8 @@ type CreateInput struct {
 	Note          string
 	// Inputs documents how a helper value (bazin, graham, peg) was computed; it is
 	// stored as the version's inputs JSON. A peg version needs forward_eps,
-	// eps_growth_3_5y (fraction) and target_peg, and its value is verified
+	// eps_growth (fraction) with eps_growth_source (or the legacy
+	// eps_growth_3_5y) and target_peg, and its value is verified
 	// against them. For scenario_dcf the keys are added
 	// next to the computed dcf and result (for example an analyst run id).
 	Inputs map[string]any
@@ -283,17 +284,33 @@ func inputDecimal(inputs map[string]any, key string) (decimal.Decimal, error) {
 	return d, nil
 }
 
-// checkPEG validates a peg version: inputs forward_eps, eps_growth_3_5y (a
-// fraction, 0.20 is 20%) and target_peg are positive, and the stated value
-// equals target_peg x growth in percent x forward_eps within a cent.
+// checkPEG validates a peg version: inputs forward_eps, eps_growth (a
+// fraction, 0.20 is 20%) and target_peg are positive, eps_growth_source says
+// where the growth came from (consensus_3_5y, consensus_2y, historical, or
+// manual for a typed value), and the stated value equals target_peg x growth in
+// percent x forward_eps within a cent. The legacy key eps_growth_3_5y, without a
+// source, is still accepted in place of eps_growth.
 func checkPEG(value decimal.Decimal, inputs map[string]any) error {
 	eps, err := inputDecimal(inputs, "forward_eps")
 	if err != nil {
 		return err
 	}
-	growth, err := inputDecimal(inputs, "eps_growth_3_5y")
+	key := "eps_growth"
+	if _, ok := inputs[key]; !ok {
+		if _, legacy := inputs["eps_growth_3_5y"]; legacy {
+			key = "eps_growth_3_5y"
+		}
+	}
+	growth, err := inputDecimal(inputs, key)
 	if err != nil {
 		return err
+	}
+	if key == "eps_growth" {
+		switch inputs["eps_growth_source"] {
+		case engine.GrowthConsensus35Y, engine.GrowthConsensus2Y, engine.GrowthHistorical, engine.GrowthManual:
+		default:
+			return validationf("peg input eps_growth_source must be consensus_3_5y, consensus_2y, historical or manual")
+		}
 	}
 	target, err := inputDecimal(inputs, "target_peg")
 	if err != nil {

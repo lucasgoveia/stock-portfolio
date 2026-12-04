@@ -5,7 +5,8 @@ import { Panel } from '@/components/asset/panel'
 import { ErrorBlock, LoadingBlock } from '@/components/query-state'
 import { Button } from '@/components/ui/button'
 import { api, errorMessage, unwrap, type Schemas } from '@/lib/api'
-import { humanize } from '@/lib/format'
+import { fractionToPercent, humanize } from '@/lib/format'
+import { GROWTH_SOURCE_LABEL } from '@/lib/peg'
 import { qk } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
@@ -112,6 +113,9 @@ export function LensPanel({ assetId }: { assetId: number }) {
             Reported FCF {r.reported_fcf} · Owner FCF {r.owner_fcf}
             {r.maintenance_capex_estimated ? ' (maintenance capex estimated)' : ''}
             {r.forward_pe ? ` · Forward P/E ${r.forward_pe}` : ''}
+            {r.valuation.kind === 'peg' && r.peg_growth && r.peg_growth_source
+              ? ` · PEG growth ${fractionToPercent(r.peg_growth)}% (${GROWTH_SOURCE_LABEL[r.peg_growth_source] ?? r.peg_growth_source})`
+              : ''}
           </p>
         </div>
       )}

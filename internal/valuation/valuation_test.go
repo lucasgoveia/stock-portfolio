@@ -221,6 +221,11 @@ func TestCreatePEG(t *testing.T) {
 		{"zero target peg", "100", pegInputs("5", "0.2", "0"), true},
 		{"not a number", "100", pegInputs("five", "0.2", "1"), true},
 		{"missing input", "100", map[string]any{"forward_eps": "5", "eps_growth_3_5y": "0.2"}, true},
+		{"2 year source", "100", map[string]any{"forward_eps": "5", "eps_growth": "0.2", "eps_growth_source": "consensus_2y", "target_peg": "1"}, false},
+		{"historical source", "100", map[string]any{"forward_eps": "5", "eps_growth": "0.2", "eps_growth_source": "historical", "target_peg": "1"}, false},
+		{"manual source", "100", map[string]any{"forward_eps": "5", "eps_growth": "0.2", "eps_growth_source": "manual", "target_peg": "1"}, false},
+		{"missing source", "100", map[string]any{"forward_eps": "5", "eps_growth": "0.2", "target_peg": "1"}, true},
+		{"unknown source", "100", map[string]any{"forward_eps": "5", "eps_growth": "0.2", "eps_growth_source": "guess", "target_peg": "1"}, true},
 		{"no inputs", "100", nil, true},
 	}
 	for _, tc := range tests {

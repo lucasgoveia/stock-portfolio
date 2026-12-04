@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api, errorMessage, unwrap } from '@/lib/api'
 import { decimalInput, fractionToPercent, money, percentToFraction, today, upside } from '@/lib/format'
-import { pegValue } from '@/lib/peg'
+import { GROWTH_SOURCE_LABEL, pegValue } from '@/lib/peg'
 import { qk } from '@/lib/queries'
 
 /** PEG fair value: target PEG x EPS growth in percent x forward EPS, checked again by the server. */
@@ -28,6 +28,18 @@ export function PEGFairValue({ assetId, currency, price }: { assetId: number; cu
   const limit = lensValuation?.kind === 'peg' ? lensValuation.limit : null
   const [eps, setEps] = useState('')
   const [growth, setGrowth] = useState('')
+  // A typed growth is "manual": only an untouched fill keeps the lens source.
+  const [source, setSource] = useState('manual')
+  // The growth the lens resolved (consensus 3-5y, else 2y, else historical). When
+  // the lens is not evaluated, only the approved consensus figures are known here.
+  const positive = (v?: string | null) => (v && Number(v) > 0 ? v : null)
+  const resolved = positive(lens.data?.result?.peg_growth)
+    ? { growth: lens.data!.result.peg_growth!, source: lens.data!.result.peg_growth_source! }
+    : positive(approved?.eps_growth_3_5y)
+      ? { growth: approved!.eps_growth_3_5y!, source: 'consensus_3_5y' }
+      : positive(approved?.eps_growth_2y)
+        ? { growth: approved!.eps_growth_2y!, source: 'consensus_2y' }
+        : null
   const [target, setTarget] = useState('')
   const [asOf, setAsOf] = useState(today())
   const [note, setNote] = useState('')
@@ -45,7 +57,7 @@ export function PEGFairValue({ assetId, currency, price }: { assetId: number; cu
             currency,
             as_of: asOf,
             note,
-            inputs: { forward_eps: decimalInput(eps), eps_growth_3_5y: percentToFraction(growth), target_peg: targetValue },
+            inputs: { forward_eps: decimalInput(eps), eps_growth: percentToFraction(growth), eps_growth_source: source, target_peg: targetValue },
           },
         }),
       ),
@@ -65,11 +77,12 @@ export function PEGFairValue({ assetId, currency, price }: { assetId: number; cu
         <Button
           size="sm"
           variant="outline"
-          disabled={!approved?.eps_growth_3_5y}
+          disabled={!approved || !resolved}
           onClick={() => {
-            if (!approved) return
+            if (!approved || !resolved) return
             setEps(approved.forward_eps)
-            setGrowth(approved.eps_growth_3_5y ? fractionToPercent(approved.eps_growth_3_5y) : '')
+            setGrowth(fractionToPercent(resolved.growth))
+            setSource(resolved.source)
           }}
         >
           Fill from lens inputs
@@ -77,8 +90,9 @@ export function PEGFairValue({ assetId, currency, price }: { assetId: number; cu
       }
     >
       <p className="text-muted-foreground mb-3 max-w-prose text-xs">
-        Fair forward P/E = target PEG × EPS growth (percent a year, 3 to 5 years); fair value = that P/E × forward EPS. The
-        target defaults to the lens PEG limit. It is another version beside the DCF; the buy gate reads the newest version.
+        Fair forward P/E = target PEG × EPS growth (percent a year); fair value = that P/E × forward EPS. Growth is the 3 to 5
+        year consensus, else the 2 year consensus, else historical net income growth. The target defaults to the lens PEG
+        limit. It is another version beside the DCF; the buy gate reads the newest version.
       </p>
       <form
         onSubmit={(e) => {
@@ -92,8 +106,18 @@ export function PEGFairValue({ assetId, currency, price }: { assetId: number; cu
         <Field label={`Forward EPS (${currency})`}>
           {(id) => <Input id={id} inputMode="decimal" value={eps} onChange={(e) => setEps(e.target.value)} />}
         </Field>
-        <Field label="EPS growth 3-5y (%)">
-          {(id) => <Input id={id} inputMode="decimal" value={growth} onChange={(e) => setGrowth(e.target.value)} />}
+        <Field label="EPS growth (%)" hint={growth ? GROWTH_SOURCE_LABEL[source] : undefined}>
+          {(id) => (
+            <Input
+              id={id}
+              inputMode="decimal"
+              value={growth}
+              onChange={(e) => {
+                setGrowth(e.target.value)
+                setSource('manual')
+              }}
+            />
+          )}
         </Field>
         <Field label="Target PEG" hint={limit ? `Lens limit ${limit}` : undefined}>
           {(id) => <Input id={id} inputMode="decimal" value={target} placeholder={limit ?? '1'} onChange={(e) => setTarget(e.target.value)} />}

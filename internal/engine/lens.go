@@ -37,6 +37,13 @@ const (
 	DebtPurposeBuybacks  = "buybacks"
 	DebtPurposeDividends = "dividends"
 	DebtPurposeLosses    = "losses"
+
+	// PEG growth sources, best first (see PEGGrowth). GrowthManual is only for
+	// a value the investor typed into a PEG fair value.
+	GrowthConsensus35Y = "consensus_3_5y"
+	GrowthConsensus2Y  = "consensus_2y"
+	GrowthHistorical   = "historical"
+	GrowthManual       = "manual"
 )
 
 // FilingFacts are hard numbers from SEC/CVM filings, never from the LLM.
@@ -59,6 +66,87 @@ type FilingFacts struct {
 	MaintenanceCapex      *decimal.Decimal `json:"maintenance_capex,omitempty"` // nil when undisclosed: D&A is used and labelled estimated
 	InterestExpense       decimal.Decimal  `json:"interest_expense"`
 	PositiveGAAPYears     int              `json:"positive_gaap_years"`
+	// EPSGrowthHistorical is the PEG growth of last resort: annualized net
+	// income growth from the annual statements (see HistoricalGrowth). Net
+	// income stands in for EPS because stored per-share figures and share counts
+	// are not split-adjusted across years. nil when the history does not allow it.
+	EPSGrowthHistorical *decimal.Decimal `json:"eps_growth_historical,omitempty"`
+}
+
+// AnnualNetIncome is the net income of one fiscal year.
+type AnnualNetIncome struct {
+	End       time.Time
+	NetIncome decimal.Decimal
+}
+
+// HistoricalGrowth is the annualized net income growth ending at the newest
+// fiscal year, over the longest window of up to 5 years and at least 3 (with a
+// few weeks of tolerance for 52/53-week fiscal years). It is nil when the
+// history is shorter than that or either end of the window is not positive; a
+// later, positive start is not searched for, because starting just after a
+// loss would inflate the growth. The result may be zero or negative.
+func HistoricalGrowth(years []AnnualNetIncome) *decimal.Decimal {
+	const yearDays, tolerance, minYears, maxYears = 365.25, 0.1, 3, 5
+	if len(years) < 2 {
+		return nil
+	}
+	ys := append([]AnnualNetIncome(nil), years...)
+	sort.Slice(ys, func(i, j int) bool { return ys[i].End.Before(ys[j].End) })
+	last := ys[len(ys)-1]
+	for _, first := range ys {
+		span := last.End.Sub(first.End).Hours() / 24 / yearDays
+		if span > maxYears+tolerance {
+			continue
+		}
+		if span < minYears-tolerance || !first.NetIncome.IsPositive() || !last.NetIncome.IsPositive() {
+			return nil
+		}
+		ratio := last.NetIncome.Div(first.NetIncome).InexactFloat64()
+		g := decimal.NewFromFloat(math.Pow(ratio, 1/math.Round(span)) - 1).Round(10)
+		return &g
+	}
+	return nil
+}
+
+// PEGGrowth picks the annual EPS growth (a fraction) behind the PEG ratio and
+// the PEG fair value, and names its source: the consensus 3 to 5 year estimate,
+// else the consensus 2 year estimate, else historical growth from the filings.
+// Only a positive value counts: a missing, zero or negative figure on one tier,
+// including a 3 to 5 year estimate of zero, falls through to the next. ok is
+// false when no tier has one. Either argument may be nil.
+func PEGGrowth(a *AnalystInputs, f *FilingFacts) (growth decimal.Decimal, source string, ok bool) {
+	type tier struct {
+		v      *decimal.Decimal
+		source string
+	}
+	var tiers []tier
+	if a != nil {
+		tiers = append(tiers, tier{a.EPSGrowth35Y, GrowthConsensus35Y}, tier{a.EPSGrowth2Y, GrowthConsensus2Y})
+	}
+	if f != nil {
+		tiers = append(tiers, tier{f.EPSGrowthHistorical, GrowthHistorical})
+	}
+	for _, t := range tiers {
+		if t.v != nil && t.v.IsPositive() {
+			return *t.v, t.source, true
+		}
+	}
+	return decimal.Decimal{}, "", false
+}
+
+// GrowthSourceLabel describes a PEG growth source in words.
+func GrowthSourceLabel(source string) string {
+	switch source {
+	case GrowthConsensus35Y:
+		return "consensus 3-5 year EPS growth"
+	case GrowthConsensus2Y:
+		return "consensus 2-year EPS growth"
+	case GrowthHistorical:
+		return "historical net income growth"
+	case GrowthManual:
+		return "manually entered growth"
+	}
+	return source
 }
 
 // LensPeer is one approved competitor.
@@ -78,6 +166,7 @@ type AnalystInputs struct {
 	GrossMargin          decimal.Decimal  `json:"gross_margin"`
 	ForwardEPS           decimal.Decimal  `json:"forward_eps"`
 	EPSGrowth35Y         *decimal.Decimal `json:"eps_growth_3_5y,omitempty"` // nil: no multi-year estimate
+	EPSGrowth2Y          *decimal.Decimal `json:"eps_growth_2y,omitempty"`   // consensus 2 year growth, annualized; nil: none
 	ForwardRevenueNTM    *decimal.Decimal `json:"forward_revenue_ntm,omitempty"`
 	OrganicGrowth        decimal.Decimal  `json:"organic_growth"`
 	AcquiredRevenueShare decimal.Decimal  `json:"acquired_revenue_share"`
@@ -143,6 +232,10 @@ type LensResult struct {
 	DebtClass                 string           `json:"debt_class,omitempty"`
 	ForwardPE                 *decimal.Decimal `json:"forward_pe,omitempty"`
 	PEG                       *decimal.Decimal `json:"peg,omitempty"`
+	// PEGGrowth and PEGGrowthSource are the growth PEGGrowth resolved. The core
+	// track divides by it; the bet track only reports it, for a PEG fair value.
+	PEGGrowth       *decimal.Decimal `json:"peg_growth,omitempty"`
+	PEGGrowthSource string           `json:"peg_growth_source,omitempty" enum:"consensus_3_5y,consensus_2y,historical"`
 }
 
 func lensNotEvaluated(track, reason string) LensResult {
@@ -154,8 +247,9 @@ func lensNotEvaluated(track, reason string) LensResult {
 //
 //   - ETFs, missing facts/analyst inputs and stale inputs (older than
 //     LensStaleDays, or a newer reported quarter than the inputs cover) are
-//     not evaluated. Core needs a positive multi-year EPS growth and forward
-//     EPS (PEG has no fallback); tactical needs next-twelve-month revenue.
+//     not evaluated. Core needs a positive forward EPS and a growth figure for
+//     PEG (see PEGGrowth: consensus 3-5 years, else consensus 2 years, else
+//     historical growth from filings); tactical needs next-twelve-month revenue.
 //   - Core track: market share, earnings quality, dilution and debt, then PEG.
 //     Tactical ("bet") track: market share, bet checks, dilution and debt,
 //     then growth-adjusted forward P/S.
@@ -180,15 +274,22 @@ func (p Params) EvaluateLens(in LensInput) LensResult {
 		r.Stale = true
 		return r
 	}
+	growth, source, hasGrowth := PEGGrowth(a, f)
 	if track == LensTrackCore {
-		if a.EPSGrowth35Y == nil || !a.EPSGrowth35Y.IsPositive() || !a.ForwardEPS.IsPositive() {
-			return lensNotEvaluated(track, "no multi-year estimate")
+		if !a.ForwardEPS.IsPositive() {
+			return lensNotEvaluated(track, "no forward EPS estimate")
+		}
+		if !hasGrowth {
+			return lensNotEvaluated(track, "no growth estimate")
 		}
 	} else if a.ForwardRevenueNTM == nil || !a.ForwardRevenueNTM.IsPositive() {
 		return lensNotEvaluated(track, "no forward revenue estimate")
 	}
 
 	r := LensResult{Status: LensStatusEvaluated, Track: track}
+	if hasGrowth {
+		r.PEGGrowth, r.PEGGrowthSource = &growth, source
+	}
 	r.fcf(f)
 
 	r.Steps = append(r.Steps, p.marketShareStep(f, a))
@@ -482,8 +583,9 @@ func overshoot(value, limit decimal.Decimal) *decimal.Decimal {
 }
 
 // pegValuation: forward P/E = price / forward EPS; PEG = P/E divided by the
-// 3-5 year EPS growth in percent (growth 0.20 and P/E 20 give PEG 1.0). Passes
-// at or under the limit (PEGLimit, PEGPremiumLimit with Premium).
+// growth PEGGrowth resolved (r.PEGGrowth), in percent (growth 0.20 and P/E 20
+// give PEG 1.0). Passes at or under the limit (PEGLimit, PEGPremiumLimit with
+// Premium).
 func (p Params) pegValuation(r *LensResult, in LensInput) {
 	a := in.Analyst
 	limit := p.PEGLimit
@@ -491,15 +593,16 @@ func (p Params) pegValuation(r *LensResult, in LensInput) {
 		limit = p.PEGPremiumLimit
 	}
 	pe := in.Price.Div(a.ForwardEPS)
-	peg := pe.Div(a.EPSGrowth35Y.Mul(decimal.NewFromInt(100)))
+	peg := pe.Div(r.PEGGrowth.Mul(decimal.NewFromInt(100)))
+	basis := fmt.Sprintf("forward P/E %s, %s %s", pe.StringFixed(1), GrowthSourceLabel(r.PEGGrowthSource), pct(*r.PEGGrowth))
 	r.ForwardPE, r.PEG = &pe, &peg
 	v := LensValuation{Kind: LensValPEG, Value: &peg, Limit: limit, Overshoot: overshoot(peg, limit)}
 	if peg.LessThanOrEqual(limit) {
 		v.Result = LensPass
-		v.Reason = fmt.Sprintf("PEG %s is within the %s limit (forward P/E %s)", peg.StringFixed(2), limit, pe.StringFixed(1))
+		v.Reason = fmt.Sprintf("PEG %s is within the %s limit (%s)", peg.StringFixed(2), limit, basis)
 	} else {
 		v.Result = LensFail
-		v.Reason = fmt.Sprintf("PEG %s is above the %s limit (forward P/E %s)", peg.StringFixed(2), limit, pe.StringFixed(1))
+		v.Reason = fmt.Sprintf("PEG %s is above the %s limit (%s)", peg.StringFixed(2), limit, basis)
 	}
 	r.Valuation = v
 }

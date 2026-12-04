@@ -19,6 +19,7 @@ const NUMBERS: { key: string; label: string; hint?: string; optional?: boolean }
   { key: 'gross_margin', label: 'Gross margin', hint: 'Fraction: 0.45 is 45%' },
   { key: 'forward_eps', label: 'Forward EPS', hint: 'Consensus next year' },
   { key: 'eps_growth_3_5y', label: 'EPS growth, 3 to 5 years', hint: 'Fraction; leave empty when no multi-year estimate', optional: true },
+  { key: 'eps_growth_2y', label: 'EPS growth, 2 years', hint: 'Annualized fraction; used when there is no 3 to 5 year estimate', optional: true },
   { key: 'forward_revenue_ntm', label: 'Forward revenue (next 12 months)', hint: 'Needed for tactical assets', optional: true },
   { key: 'organic_growth', label: 'Organic revenue growth', hint: 'Fraction, excluding acquisitions' },
   { key: 'acquired_revenue_share', label: 'Acquired share of growth', hint: 'Fraction' },

@@ -2,6 +2,7 @@ package analyst
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 	"github.com/lucasgoveia/stock-portfolio/internal/research"
 	"github.com/lucasgoveia/stock-portfolio/internal/settings"
 	"github.com/lucasgoveia/stock-portfolio/internal/store"
+	"github.com/lucasgoveia/stock-portfolio/internal/store/db"
 	"github.com/lucasgoveia/stock-portfolio/internal/thesis"
 	"github.com/lucasgoveia/stock-portfolio/internal/valuation"
 )
@@ -98,6 +100,7 @@ func (fakeBR) Announcements(_ context.Context, _ string, year int, _ []string, _
 }
 
 type env struct {
+	conn   *sql.DB
 	svc    *Service
 	client *fakeClient
 	assets *assets.Service
@@ -147,7 +150,7 @@ func setup(t *testing.T, withKey bool) *env {
 		Status: fundamentals.StatusOK, AsOf: "2026-09-26", Currency: "USD", SourceName: "SEC",
 		FundamentalMetrics: fundamentals.FundamentalMetrics{Revenue: &rev, Shares: &sh},
 	}}
-	e := &env{client: &fakeClient{text: goodOutput, in: 40000, out: 5000}, assets: as, vals: vals, notes: notes, sets: sets, now: &now, us: us.ID, br: br.ID, fund: fund}
+	e := &env{conn: conn, client: &fakeClient{text: goodOutput, in: 40000, out: 5000}, assets: as, vals: vals, notes: notes, sets: sets, now: &now, us: us.ID, br: br.ID, fund: fund}
 	d := Deps{Conn: conn, Assets: as, Settings: sets, Thesis: th, Valuation: vals, Research: notes, Fundamentals: fund, US: fakeUS{}, BR: fakeBR{}, Clock: clock, Lens: lens.NewService(conn, as, sets.Params, clock)}
 	e.lens = d.Lens.(*lens.Service)
 	if withKey {
@@ -759,6 +762,45 @@ func TestApprovePEGFairValue(t *testing.T) {
 		}
 		if fv, _ := e.vals.Get(ctx, *got.Approvals.PEGFairValueID); fv.ValuePerShare.String() != "110" {
 			t.Fatalf("premium peg value = %s", fv.ValuePerShare)
+		}
+	})
+	growthOf := func(t *testing.T, e *env, lens string) (string, map[string]any) {
+		t.Helper()
+		r := run(t, e, lens)
+		got, err := e.svc.Approve(ctx, r.ID, ApproveInput{PEGFairValue: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fv, err := e.vals.Get(ctx, *got.Approvals.PEGFairValueID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var in map[string]any
+		if err := json.Unmarshal(fv.Inputs, &in); err != nil {
+			t.Fatal(err)
+		}
+		return fv.Note, in
+	}
+	t.Run("2 year fallback", func(t *testing.T) {
+		e := setup(t, true)
+		lens := strings.Replace(pegLens("5", ""), `"organic_growth"`, `"eps_growth_2y": 0.1, "organic_growth"`, 1)
+		note, in := growthOf(t, e, lens)
+		if in["eps_growth"] != "0.1" || in["eps_growth_source"] != "consensus_2y" || !strings.Contains(note, "consensus 2-year") {
+			t.Fatalf("note %q inputs %v", note, in)
+		}
+	})
+	t.Run("historical fallback", func(t *testing.T) {
+		e := setup(t, true)
+		q := db.New(e.conn)
+		for end, v := range map[string]string{"2022-12-31": "100", "2025-12-31": "133.1"} {
+			if err := q.UpsertFundamentalFact(ctx, db.UpsertFundamentalFactParams{
+				AssetID: e.us, PeriodEnd: end, PeriodType: "annual", Concept: "net_income", Value: v, Source: "sec"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		note, in := growthOf(t, e, pegLens("5", ""))
+		if in["eps_growth"] != "0.1" || in["eps_growth_source"] != "historical" || !strings.Contains(note, "historical net income growth") {
+			t.Fatalf("note %q inputs %v", note, in)
 		}
 	})
 	for name, lens := range map[string]string{

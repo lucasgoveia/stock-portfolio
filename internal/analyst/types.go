@@ -242,7 +242,7 @@ type ApproveInput struct {
 	Scenarios      bool  `json:"scenarios,omitempty" doc:"Create a scenario DCF fair value version"`
 	FairValueRange bool  `json:"fair_value_range,omitempty" doc:"Keep the fair value range: stored with the scenario DCF version when the run has scenarios, otherwise a manual version at the midpoint"`
 	LensInputs     bool  `json:"lens_inputs,omitempty" doc:"Approve the growth-quality lens inputs: the lens uses them from now on"`
-	PEGFairValue   bool  `json:"peg_fair_value,omitempty" doc:"Create a PEG fair value version from the lens forward EPS and 3-5 year EPS growth, at the PEG limit (premium limit when the asset is flagged premium)"`
+	PEGFairValue   bool  `json:"peg_fair_value,omitempty" doc:"Create a PEG fair value version from the lens forward EPS and growth (consensus 3-5 years, else consensus 2 years, else historical net income growth from filings), at the PEG limit (premium limit when the asset is flagged premium)"`
 }
 
 // LensDraft is the analyst's draft of the growth-quality lens inputs. The
@@ -256,6 +256,7 @@ type LensDraft struct {
 	GrossMargin          decimal.Decimal   `json:"gross_margin"`
 	ForwardEPS           decimal.Decimal   `json:"forward_eps"`
 	EPSGrowth35Y         *decimal.Decimal  `json:"eps_growth_3_5y,omitempty" doc:"Consensus 3 to 5 year EPS growth; omitted when no multi-year estimate exists"`
+	EPSGrowth2Y          *decimal.Decimal  `json:"eps_growth_2y,omitempty" doc:"Consensus 2 year EPS growth, annualized; used when there is no 3 to 5 year estimate"`
 	ForwardRevenueNTM    *decimal.Decimal  `json:"forward_revenue_ntm,omitempty"`
 	OrganicGrowth        decimal.Decimal   `json:"organic_growth"`
 	AcquiredRevenueShare decimal.Decimal   `json:"acquired_revenue_share"`
@@ -282,7 +283,7 @@ func (l LensDraft) Inputs(now time.Time) (engine.AnalystInputs, error) {
 	}
 	return engine.AnalystInputs{
 		Peers: l.Peers, NormalizedNetIncome: l.NormalizedNetIncome, UnusualItems: l.UnusualItems, SBC: l.SBC,
-		GrossMargin: l.GrossMargin, ForwardEPS: l.ForwardEPS, EPSGrowth35Y: l.EPSGrowth35Y, ForwardRevenueNTM: l.ForwardRevenueNTM,
+		GrossMargin: l.GrossMargin, ForwardEPS: l.ForwardEPS, EPSGrowth35Y: l.EPSGrowth35Y, EPSGrowth2Y: l.EPSGrowth2Y, ForwardRevenueNTM: l.ForwardRevenueNTM,
 		OrganicGrowth: l.OrganicGrowth, AcquiredRevenueShare: l.AcquiredRevenueShare, GrowthCapex: l.GrowthCapex,
 		DebtPurpose: l.DebtPurpose, Source: l.Source, AsOf: asOf, PeriodEnd: pe,
 	}, nil

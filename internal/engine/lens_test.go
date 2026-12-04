@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -261,6 +262,91 @@ func TestLensPEG(t *testing.T) {
 	})
 }
 
+func TestLensPEGGrowthFallback(t *testing.T) {
+	p := DefaultParams()
+	tests := []struct {
+		name                 string
+		y35, y2, hist        string // empty: nil
+		growth, source, text string
+	}{
+		{"3-5 year wins", "0.20", "0.10", "0.05", "0.2", GrowthConsensus35Y, "consensus 3-5 year EPS growth"},
+		{"2 year without 3-5", "", "0.10", "0.05", "0.1", GrowthConsensus2Y, "consensus 2-year EPS growth"},
+		{"zero 3-5 falls through", "0", "0.10", "", "0.1", GrowthConsensus2Y, "consensus 2-year EPS growth"},
+		{"historical without consensus", "", "", "0.05", "0.05", GrowthHistorical, "historical net income growth"},
+		{"zero 2 year falls through", "", "0", "0.05", "0.05", GrowthHistorical, "historical net income growth"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			in := coreLens()
+			in.Analyst.EPSGrowth35Y, in.Analyst.EPSGrowth2Y, in.Facts.EPSGrowthHistorical = nil, nil, nil
+			if tc.y35 != "" {
+				in.Analyst.EPSGrowth35Y = dp(tc.y35)
+			}
+			if tc.y2 != "" {
+				in.Analyst.EPSGrowth2Y = dp(tc.y2)
+			}
+			if tc.hist != "" {
+				in.Facts.EPSGrowthHistorical = dp(tc.hist)
+			}
+			r := p.EvaluateLens(in)
+			if r.Status != LensStatusEvaluated || r.PEGGrowth == nil || !r.PEGGrowth.Equal(d(tc.growth)) || r.PEGGrowthSource != tc.source {
+				t.Fatalf("status %s (%s) growth %v source %q", r.Status, r.Reason, r.PEGGrowth, r.PEGGrowthSource)
+			}
+			nearD(t, "peg", *r.PEG, d("20").Div(d(tc.growth).Mul(d("100"))))
+			if !strings.Contains(r.Valuation.Reason, tc.text) {
+				t.Errorf("reason %q does not name %q", r.Valuation.Reason, tc.text)
+			}
+		})
+	}
+	t.Run("bet track reports the growth", func(t *testing.T) {
+		in := betLens()
+		in.Analyst.EPSGrowth35Y, in.Analyst.EPSGrowth2Y = nil, dp("0.10")
+		if r := p.EvaluateLens(in); r.PEGGrowthSource != GrowthConsensus2Y || r.PEG != nil {
+			t.Errorf("source %q peg %v", r.PEGGrowthSource, r.PEG)
+		}
+	})
+}
+
+func TestHistoricalGrowth(t *testing.T) {
+	ys := func(pairs ...string) (out []AnnualNetIncome) {
+		for i := 0; i < len(pairs); i += 2 {
+			end, err := time.Parse("2006-01-02", pairs[i])
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, AnnualNetIncome{End: end, NetIncome: d(pairs[i+1])})
+		}
+		return out
+	}
+	tests := []struct {
+		name  string
+		years []AnnualNetIncome
+		want  string // empty: nil
+	}{
+		{"three years", ys("2022-12-31", "100", "2023-12-31", "1", "2025-12-31", "133.1"), "0.1"},
+		{"unsorted", ys("2025-12-31", "133.1", "2022-12-31", "100"), "0.1"},
+		{"capped at five years", ys("2018-12-31", "1", "2020-12-31", "100", "2025-12-31", "161.051"), "0.1"},
+		{"52/53 week years", ys("2018-12-30", "100", "2023-12-31", "161.051"), "0.1"},
+		{"shrinking", ys("2022-12-31", "100", "2025-12-31", "72.9"), "-0.1"},
+		{"two years is too short", ys("2023-12-31", "100", "2025-12-31", "121"), ""},
+		{"non-positive start, no later start searched", ys("2020-12-31", "-5", "2022-12-31", "100", "2025-12-31", "150"), ""},
+		{"non-positive end", ys("2022-12-31", "100", "2025-12-31", "0"), ""},
+		{"nothing recent enough", ys("2010-12-31", "100", "2025-12-31", "150"), ""},
+		{"empty", nil, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := HistoricalGrowth(tc.years)
+			switch {
+			case tc.want == "" && got != nil:
+				t.Errorf("got %s, want nil", got)
+			case tc.want != "" && (got == nil || !got.Round(6).Equal(d(tc.want))):
+				t.Errorf("got %v, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestLensNotEvaluated(t *testing.T) {
 	p := DefaultParams()
 	tests := []struct {
@@ -272,9 +358,11 @@ func TestLensNotEvaluated(t *testing.T) {
 		{"ETF", func(in *LensInput) { in.Kind = "etf" }, "ETFs are excluded", false},
 		{"no facts", func(in *LensInput) { in.Facts = nil }, "no approved analyst inputs", false},
 		{"no analyst inputs", func(in *LensInput) { in.Analyst = nil }, "no approved analyst inputs", false},
-		{"core without multi-year estimate", func(in *LensInput) { in.Analyst.EPSGrowth35Y = nil }, "no multi-year estimate", false},
-		{"core with non-positive growth", func(in *LensInput) { in.Analyst.EPSGrowth35Y = dp("0") }, "no multi-year estimate", false},
-		{"core with non-positive forward EPS", func(in *LensInput) { in.Analyst.ForwardEPS = d("0") }, "no multi-year estimate", false},
+		{"core without any growth", func(in *LensInput) { in.Analyst.EPSGrowth35Y = nil }, "no growth estimate", false},
+		{"core with only non-positive growth", func(in *LensInput) {
+			in.Analyst.EPSGrowth35Y, in.Analyst.EPSGrowth2Y, in.Facts.EPSGrowthHistorical = dp("0"), dp("0"), dp("-0.05")
+		}, "no growth estimate", false},
+		{"core with non-positive forward EPS", func(in *LensInput) { in.Analyst.ForwardEPS = d("0") }, "no forward EPS estimate", false},
 		{"tactical without forward revenue", func(in *LensInput) { *in = betLens(); in.Analyst.ForwardRevenueNTM = nil }, "no forward revenue estimate", false},
 		{"stale after 120 days", func(in *LensInput) { in.Now = in.Analyst.AsOf.AddDate(0, 0, 121) }, "stale", true},
 		{"stale by a new quarter", func(in *LensInput) { in.LatestReportedPeriodEnd = day(2026, 6, 30) }, "stale", true},
@@ -445,6 +533,18 @@ func TestGateLens(t *testing.T) {
 		{"buy zone passes", func(g *GateInput) { g.Lens = lens(LensStatusEvaluated, LensBuyZone) }, true, true, true},
 		{"hold blocks", func(g *GateInput) { g.Lens = lens(LensStatusEvaluated, LensHold) }, false, true, false},
 		{"avoid blocks", func(g *GateInput) { g.Lens = lens(LensStatusEvaluated, LensAvoid) }, false, true, false},
+		{"avoid on historical growth is advisory", func(g *GateInput) {
+			g.Lens = lens(LensStatusEvaluated, LensAvoid)
+			g.Lens.Track, g.Lens.PEGGrowthSource = LensTrackCore, GrowthHistorical
+		}, true, true, false},
+		{"avoid on 2 year consensus blocks", func(g *GateInput) {
+			g.Lens = lens(LensStatusEvaluated, LensAvoid)
+			g.Lens.Track, g.Lens.PEGGrowthSource = LensTrackCore, GrowthConsensus2Y
+		}, false, true, false},
+		{"bet track ignores the growth source", func(g *GateInput) {
+			g.Lens = lens(LensStatusEvaluated, LensAvoid)
+			g.Lens.Track, g.Lens.PEGGrowthSource = LensTrackBet, GrowthHistorical
+		}, false, true, false},
 		{"buy zone cannot grant a failing price", func(g *GateInput) { g.Lens = lens(LensStatusEvaluated, LensBuyZone); g.Price = d("106") }, false, true, true},
 		{"buy zone cannot grant a broken thesis", func(g *GateInput) { g.Lens = lens(LensStatusEvaluated, LensBuyZone); g.ThesisBroken = true }, false, true, true},
 		{"buy zone cannot grant a low score", func(g *GateInput) {

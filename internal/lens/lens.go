@@ -102,6 +102,9 @@ func ValidateInputs(in engine.AnalystInputs) error {
 	if in.EPSGrowth35Y != nil && in.EPSGrowth35Y.IsNegative() {
 		return validationf("eps_growth_3_5y cannot be negative; leave it out when there is no estimate")
 	}
+	if in.EPSGrowth2Y != nil && in.EPSGrowth2Y.IsNegative() {
+		return validationf("eps_growth_2y cannot be negative; leave it out when there is no estimate")
+	}
 	return nil
 }
 
@@ -409,6 +412,8 @@ func (s *Service) filingFacts(ctx context.Context, assetID int64) (f engine.Fili
 	if t, err := time.Parse(dateLayout, ends[0]); err == nil {
 		latest = t
 	}
+	// Optional: only the last PEG growth fallback, so never listed as missing.
+	f.EPSGrowthHistorical = historicalGrowth(rows)
 
 	// Quarterly: trailing four quarters against the four before, and the
 	// newest quarter on file.
@@ -445,6 +450,35 @@ func (s *Service) filingFacts(ctx context.Context, assetID int64) (f engine.Fili
 		missing = append(missing, "quarterly revenue")
 	}
 	return f, latest, shares, missing
+}
+
+// historicalGrowth feeds the annual net income of the stored facts to
+// engine.HistoricalGrowth.
+func historicalGrowth(rows []db.FundamentalFact) *decimal.Decimal {
+	var years []engine.AnnualNetIncome
+	for _, r := range rows {
+		if r.PeriodType != marketdata.PeriodAnnual || r.Concept != marketdata.ConceptNetIncome {
+			continue
+		}
+		end, err1 := time.Parse(dateLayout, r.PeriodEnd)
+		v, err2 := decimal.NewFromString(r.Value)
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		years = append(years, engine.AnnualNetIncome{End: end, NetIncome: v})
+	}
+	return engine.HistoricalGrowth(years)
+}
+
+// HistoricalGrowth is the PEG growth fallback of an asset from its stored
+// annual statements (engine.FilingFacts.EPSGrowthHistorical); nil when the
+// history does not allow it.
+func (s *Service) HistoricalGrowth(ctx context.Context, assetID int64) (*decimal.Decimal, error) {
+	rows, err := s.q.ListFundamentalFacts(ctx, assetID)
+	if err != nil {
+		return nil, fmt.Errorf("list fundamentals: %w", err)
+	}
+	return historicalGrowth(rows), nil
 }
 
 func sortDesc(s []string) {

@@ -20,7 +20,7 @@ type FairValueCreate struct {
 	AsOf          string           `json:"as_of" required:"false" doc:"YYYY-MM-DD; defaults to today"`
 	Sources       []string         `json:"sources,omitempty"`
 	Note          string           `json:"note" required:"false"`
-	Inputs        map[string]any   `json:"inputs,omitempty" doc:"How a bazin, graham or peg value was computed (stored with the version). A peg version needs forward_eps, eps_growth_3_5y (fraction, 0.20 is 20%) and target_peg; value_per_share must equal target_peg x growth in percent x forward_eps"`
+	Inputs        map[string]any   `json:"inputs,omitempty" doc:"How a bazin, graham or peg value was computed (stored with the version). A peg version needs forward_eps, eps_growth (fraction, 0.20 is 20%) with eps_growth_source (consensus_3_5y, consensus_2y, historical or manual; the legacy eps_growth_3_5y alone is still accepted) and target_peg; value_per_share must equal target_peg x growth in percent x forward_eps"`
 }
 
 // WithValuation mounts fair value routes.

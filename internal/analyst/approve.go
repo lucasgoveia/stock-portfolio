@@ -56,18 +56,20 @@ func thesisCheckText(checks []ThesisCheck) string {
 // pegDraft is a PEG fair value worked out from a run's lens inputs.
 type pegDraft struct {
 	eps, growth, target decimal.Decimal
+	source              string // engine.Growth* constant behind growth
 	growthPct           decimal.Decimal
 	value               money.Decimal
 }
 
 // pegDraft computes the PEG fair value of a run from its lens forward EPS and
-// 3-5 year EPS growth. The target PEG is the engine PEG limit, or the premium
-// limit when the asset is flagged premium. BDRs are refused: their estimates
-// are in the underlying's currency.
+// the growth engine.PEGGrowth resolves (consensus 3-5 years, else consensus 2
+// years, else historical growth from the stored filings). The target PEG is the
+// engine PEG limit, or the premium limit when the asset is flagged premium. BDRs
+// are refused: their estimates are in the underlying's currency.
 func (s *Service) pegDraft(ctx context.Context, run Run) (*pegDraft, error) {
 	l := run.Output.Lens
-	if l == nil || !l.ForwardEPS.IsPositive() || l.EPSGrowth35Y == nil || !l.EPSGrowth35Y.IsPositive() {
-		return nil, validationf("a PEG fair value needs lens inputs with a positive forward EPS and 3-5 year EPS growth")
+	if l == nil || !l.ForwardEPS.IsPositive() {
+		return nil, validationf("a PEG fair value needs lens inputs with a positive forward EPS")
 	}
 	a, err := s.d.Assets.Get(ctx, run.AssetID)
 	if err != nil {
@@ -75,6 +77,16 @@ func (s *Service) pegDraft(ctx context.Context, run Run) (*pegDraft, error) {
 	}
 	if a.Kind == "bdr" {
 		return nil, validationf("a PEG fair value is not made for a BDR: its estimates are in the underlying's currency")
+	}
+	facts := &engine.FilingFacts{}
+	if s.d.Lens != nil {
+		if facts.EPSGrowthHistorical, err = s.d.Lens.HistoricalGrowth(ctx, a.ID); err != nil {
+			return nil, err
+		}
+	}
+	growth, source, ok := engine.PEGGrowth(&engine.AnalystInputs{EPSGrowth35Y: l.EPSGrowth35Y, EPSGrowth2Y: l.EPSGrowth2Y}, facts)
+	if !ok {
+		return nil, validationf("a PEG fair value needs a positive growth figure: consensus 3-5 year or 2 year EPS growth, or historical net income growth in the stored filings")
 	}
 	p, err := s.d.Settings.Params(ctx)
 	if err != nil {
@@ -84,13 +96,13 @@ func (s *Service) pegDraft(ctx context.Context, run Run) (*pegDraft, error) {
 	if a.Premium != 0 {
 		target = p.PEGPremiumLimit
 	}
-	v, ok := engine.PEGFairValue(l.ForwardEPS, *l.EPSGrowth35Y, target)
+	v, ok := engine.PEGFairValue(l.ForwardEPS, growth, target)
 	if !ok {
 		return nil, validationf("a PEG fair value needs positive forward EPS, EPS growth and PEG limit")
 	}
 	return &pegDraft{
-		eps: l.ForwardEPS, growth: *l.EPSGrowth35Y, target: target,
-		growthPct: l.EPSGrowth35Y.Mul(decimal.NewFromInt(100)), value: money.New(v),
+		eps: l.ForwardEPS, growth: growth, source: source, target: target,
+		growthPct: growth.Mul(decimal.NewFromInt(100)).Round(2), value: money.New(v),
 	}, nil
 }
 
@@ -100,7 +112,7 @@ func (s *Service) pegDraft(ctx context.Context, run Run) (*pegDraft, error) {
 // so its validation applies, on the run's dcf_base when it has one) with the
 // range stored in its inputs; only a run without scenarios turns its range into
 // a manual version at its midpoint. A PEG fair value version can be made from
-// the run's lens forward EPS and EPS growth (before the DCF version, so the DCF
+// the run's lens forward EPS and resolved growth (before the DCF version, so the DCF
 // stays the newest). Parts already approved are refused. Anything approved makes the
 // run approved.
 func (s *Service) Approve(ctx context.Context, id int64, in ApproveInput) (Run, error) {
@@ -217,8 +229,8 @@ func (s *Service) Approve(ctx context.Context, id int64, in ApproveInput) (Run, 
 	if peg != nil {
 		fv, err := s.d.Valuation.Create(ctx, run.AssetID, valuation.CreateInput{
 			Method: valuation.MethodPEG, ValuePerShare: &peg.value, Sources: srcs,
-			Note:   note + fmt.Sprintf(": PEG %s x EPS growth %s%% x forward EPS %s", peg.target, peg.growthPct, peg.eps),
-			Inputs: map[string]any{"analyst_run_id": run.ID, "forward_eps": peg.eps.String(), "eps_growth_3_5y": peg.growth.String(), "target_peg": peg.target.String()},
+			Note:   note + fmt.Sprintf(": PEG %s x %s %s%% x forward EPS %s", peg.target, engine.GrowthSourceLabel(peg.source), peg.growthPct, peg.eps),
+			Inputs: map[string]any{"analyst_run_id": run.ID, "forward_eps": peg.eps.String(), "eps_growth": peg.growth.String(), "eps_growth_source": peg.source, "target_peg": peg.target.String()},
 		})
 		if err != nil {
 			return Run{}, err

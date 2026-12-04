@@ -1,3 +1,11 @@
+/** Where a PEG growth figure came from, in words; "manual" is a typed value. */
+export const GROWTH_SOURCE_LABEL: Record<string, string> = {
+  consensus_3_5y: 'consensus 3-5 year EPS growth',
+  consensus_2y: 'consensus 2-year EPS growth',
+  historical: 'historical net income growth',
+  manual: 'manually entered growth',
+}
+
 /** A positive decimal string as an integer and its number of decimals, or null. */
 function parts(v: string): { n: bigint; scale: number } | null {
   if (!/^\d+(\.\d+)?$/.test(v)) return null

@@ -202,7 +202,7 @@ func (s *Server) registerSubmit() {
 	props["summary"] = strProp("Optional research note (markdown) the investor can save as a note: the reasoning behind the analysis")
 	s.srv.AddTool(&mcp.Tool{
 		Name:        "submit_analysis",
-		Description: "Submit your analysis of an asset the app holds as a DRAFT the user reviews in the asset's AI analyst tab (nothing is applied automatically). Same structured output as the in-app analyst: catalysts, market size notes, bear/base/bull scenarios (with basis, start_margin, cash_conversion, tax_rate), new-business initiatives, a fair value range, a thesis check and sources, plus optional lens inputs: with forward_eps and eps_growth_3_5y the app derives a PEG fair value (target PEG x EPS growth in percent x forward EPS) the user can approve beside the DCF, so give both when the evidence supports them. Cite every source by full URL: the ones the app did not serve are shown as external, unverified. The app records your client name, the model, the time and the filings you read in this session.",
+		Description: "Submit your analysis of an asset the app holds as a DRAFT the user reviews in the asset's AI analyst tab (nothing is applied automatically). Same structured output as the in-app analyst: catalysts, market size notes, bear/base/bull scenarios (with basis, start_margin, cash_conversion, tax_rate), new-business initiatives, a fair value range, a thesis check and sources, plus optional lens inputs: with forward_eps the app derives a PEG fair value (target PEG x EPS growth in percent x forward EPS, growth from eps_growth_3_5y, else eps_growth_2y, else historical net income growth from filings) the user can approve beside the DCF, so give the estimates when the evidence supports them. Cite every source by full URL: the ones the app did not serve are shown as external, unverified. The app records your client name, the model, the time and the filings you read in this session.",
 		InputSchema: object(props, "asset", "model", "catalysts", "market_size_notes", "scenarios", "initiatives", "fair_value_range", "thesis_check", "sources"),
 	}, raw(s.submitAnalysis))
 
@@ -328,7 +328,8 @@ func (s *Server) registerLensSubmit() {
 		"sbc":                    numProp("Stock-based compensation expense"),
 		"gross_margin":           numProp("Gross margin as a fraction"),
 		"forward_eps":            numProp("Consensus next-year EPS, in the reporting currency of the filings"),
-		"eps_growth_3_5y":        numProp("Consensus 3 to 5 year EPS growth rate as a fraction; omit when no multi-year estimate exists (PEG is then unavailable, never guessed)"),
+		"eps_growth_3_5y":        numProp("Consensus 3 to 5 year EPS growth rate as a fraction; omit when no multi-year estimate exists (never put a shorter-horizon figure here)"),
+		"eps_growth_2y":          numProp("Consensus 2 year EPS growth, annualized, as a fraction; the PEG fallback when there is no 3 to 5 year estimate. Omit when unknown (the app then uses historical net income growth from filings)"),
 		"forward_revenue_ntm":    numProp("Consensus next-twelve-month revenue; needed for tactical (bet) assets"),
 		"organic_growth":         numProp("Organic revenue growth as a fraction, excluding acquisitions"),
 		"acquired_revenue_share": numProp("Share of revenue growth bought through acquisitions, as a fraction"),
@@ -340,7 +341,7 @@ func (s *Server) registerLensSubmit() {
 	}
 	s.srv.AddTool(&mcp.Tool{
 		Name:        "submit_lens_inputs",
-		Description: "Submit analyst-researched inputs of the growth-quality lens (peers, normalized income, unusual items, SBC, gross margin, forward EPS and multi-year growth, organic growth, debt purpose, each with its source) as a DRAFT. The investor approves it in the app before the lens uses it. Hard numbers (debt, cash, capex, D&A, shares, revenue, income) come from filings, never from you.",
+		Description: "Submit analyst-researched inputs of the growth-quality lens (peers, normalized income, unusual items, SBC, gross margin, forward EPS and 3-5 year (else 2 year) EPS growth, organic growth, debt purpose, each with its source) as a DRAFT. The investor approves it in the app before the lens uses it. Hard numbers (debt, cash, capex, D&A, shares, revenue, income) come from filings, never from you.",
 		InputSchema: object(props, "asset", "peers", "normalized_net_income", "unusual_items", "sbc", "gross_margin", "forward_eps", "organic_growth", "acquired_revenue_share", "debt_purpose", "source", "as_of", "period_end"),
 	}, raw(s.submitLensInputs))
 }

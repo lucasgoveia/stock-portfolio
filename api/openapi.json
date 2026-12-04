@@ -368,6 +368,9 @@
           "debt_purpose": {
             "type": "string"
           },
+          "eps_growth_2y": {
+            "type": "string"
+          },
           "eps_growth_3_5y": {
             "type": "string"
           },
@@ -691,7 +694,7 @@
             "type": "boolean"
           },
           "peg_fair_value": {
-            "description": "Create a PEG fair value version from the lens forward EPS and 3-5 year EPS growth, at the PEG limit (premium limit when the asset is flagged premium)",
+            "description": "Create a PEG fair value version from the lens forward EPS and growth (consensus 3-5 years, else consensus 2 years, else historical net income growth from filings), at the PEG limit (premium limit when the asset is flagged premium)",
             "type": "boolean"
           },
           "scenarios": {
@@ -1802,7 +1805,7 @@
           },
           "inputs": {
             "additionalProperties": {},
-            "description": "How a bazin, graham or peg value was computed (stored with the version). A peg version needs forward_eps, eps_growth_3_5y (fraction, 0.20 is 20%) and target_peg; value_per_share must equal target_peg x growth in percent x forward_eps",
+            "description": "How a bazin, graham or peg value was computed (stored with the version). A peg version needs forward_eps, eps_growth (fraction, 0.20 is 20%) with eps_growth_source (consensus_3_5y, consensus_2y, historical or manual; the legacy eps_growth_3_5y alone is still accepted) and target_peg; value_per_share must equal target_peg x growth in percent x forward_eps",
             "type": "object"
           },
           "method": {
@@ -2222,6 +2225,9 @@
           "fair_value_set": {
             "type": "boolean"
           },
+          "lens_advisory": {
+            "type": "boolean"
+          },
           "lens_evaluated": {
             "type": "boolean"
           },
@@ -2269,7 +2275,8 @@
           "tolerance",
           "buy_up_to",
           "lens_evaluated",
-          "lens_ok"
+          "lens_ok",
+          "lens_advisory"
         ],
         "type": "object"
       },
@@ -2798,6 +2805,10 @@
             ],
             "type": "string"
           },
+          "eps_growth_2y": {
+            "description": "Consensus 2 year EPS growth, annualized; used when there is no 3 to 5 year estimate",
+            "type": "string"
+          },
           "eps_growth_3_5y": {
             "description": "Consensus 3 to 5 year EPS growth; omitted when no multi-year estimate exists",
             "type": "string"
@@ -2915,6 +2926,17 @@
             "type": "string"
           },
           "peg": {
+            "type": "string"
+          },
+          "peg_growth": {
+            "type": "string"
+          },
+          "peg_growth_source": {
+            "enum": [
+              "consensus_3_5y",
+              "consensus_2y",
+              "historical"
+            ],
             "type": "string"
           },
           "reason": {

@@ -49,7 +49,8 @@ function AssetPage() {
     enabled: id > 0,
   })
   const snap = useQuery(portfolioQuery)
-  const position = [...(snap.data?.holdings ?? []), ...(snap.data?.watchlist ?? [])].find((p) => p.asset_id === id)
+  const positions = [...(snap.data?.holdings ?? []), ...(snap.data?.watchlist ?? [])]
+  const position = positions.find((p) => p.asset_id === id)
 
   if (asset.isPending) return <LoadingBlock rows={6} />
   if (asset.isError) {
@@ -67,6 +68,8 @@ function AssetPage() {
     return <ErrorBlock error={asset.error} />
   }
   const a = asset.data
+  const underlyingId = a.kind === 'bdr' ? (a.underlying_asset_id ?? 0) : 0
+  const sourceTab = SOURCE_TABS.find((t) => t === tab)
   return (
     <>
       <PageHeader
@@ -102,20 +105,69 @@ function AssetPage() {
           </button>
         ))}
       </div>
-      {tab === 'overview' && <Overview asset={a} position={position} snapshotError={snap.error} />}
-      {tab === 'ratings' && <RatingsTab assetId={id} />}
-      {tab === 'thesis' && <ThesisTab assetId={id} />}
-      {tab === 'valuation' && <ValuationTab assetId={id} currency={a.currency} price={position?.price} />}
-      {tab === 'fundamentals' && <FundamentalsTab asset={a} />}
-      {tab === 'notes' && <NotesTab assetId={id} />}
-      {tab === 'analyst' && <AnalystTab asset={a} />}
-      {tab === 'trades' && <TradesSection asset={a} />}
+      {tab === 'overview' && <Overview key={id} asset={a} position={position} snapshotError={snap.error} />}
+      {sourceTab &&
+        (underlyingId ? (
+          <UnderlyingTab bdr={a} underlyingId={underlyingId} tab={sourceTab} positions={positions} />
+        ) : (
+          <SourceTab tab={sourceTab} asset={a} price={position?.price} />
+        ))}
+      {tab === 'notes' && <NotesTab key={id} assetId={id} />}
+      {tab === 'trades' && <TradesSection key={id} asset={a} />}
     </>
   )
 }
 
 type Asset = Schemas['Asset']
 type Position = Schemas['PortfolioPosition']
+
+/** Tabs that a linked BDR renders with its underlying asset's data. */
+const SOURCE_TABS = ['ratings', 'thesis', 'valuation', 'fundamentals', 'analyst'] as const
+type SourceTabId = (typeof SOURCE_TABS)[number]
+
+function SourceTab({ tab, asset: a, price }: { tab: SourceTabId; asset: Asset; price?: string | null }) {
+  return (
+    <>
+      {tab === 'ratings' && <RatingsTab key={a.id} assetId={a.id} />}
+      {tab === 'thesis' && <ThesisTab key={a.id} assetId={a.id} />}
+      {tab === 'valuation' && <ValuationTab key={a.id} assetId={a.id} currency={a.currency} price={price} />}
+      {tab === 'fundamentals' && <FundamentalsTab key={a.id} asset={a} />}
+      {tab === 'analyst' && <AnalystTab key={a.id} asset={a} />}
+    </>
+  )
+}
+
+function UnderlyingTab({
+  bdr,
+  underlyingId,
+  tab,
+  positions,
+}: {
+  bdr: Asset
+  underlyingId: number
+  tab: SourceTabId
+  positions: Position[]
+}) {
+  const underlying = useQuery({
+    queryKey: [...qk.asset(underlyingId), 'asset'],
+    queryFn: () => unwrap(api.GET('/api/assets/{id}', { params: { path: { id: underlyingId } } })),
+  })
+  if (underlying.isPending) return <LoadingBlock rows={4} />
+  if (underlying.isError) return <ErrorBlock error={underlying.error} />
+  const u = underlying.data
+  return (
+    <>
+      <p className="text-muted-foreground mb-3 text-sm">
+        Showing data of the underlying{' '}
+        <Link to="/assets/$assetId" params={{ assetId: String(u.id) }} search={{ tab }} className="underline">
+          {u.ticker}
+        </Link>
+        ; edits here change {u.ticker}. Ratio: {bdr.bdr_ratio} BDRs per share.
+      </p>
+      <SourceTab tab={tab} asset={u} price={positions.find((p) => p.asset_id === u.id)?.price} />
+    </>
+  )
+}
 
 function AssetControls({ asset: a }: { asset: Asset }) {
   const qc = useQueryClient()
