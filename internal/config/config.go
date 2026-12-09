@@ -24,6 +24,10 @@ type Config struct {
 	SECUserAgent string `toml:"sec_user_agent"`
 	// DailyJobAt is the America/Sao_Paulo wall time (HH:MM) of the daily job.
 	DailyJobAt string `toml:"daily_job_at"`
+	// FXJobAt is the America/Sao_Paulo wall time (HH:MM) of the extra USDBRL
+	// refresh, after the BCB publishes the day's PTAX (about 13:05). Empty
+	// turns it off.
+	FXJobAt string `toml:"fx_job_at"`
 	// DisableScheduler turns the in-process daily scheduler off.
 	DisableScheduler bool `toml:"disable_scheduler"`
 
@@ -63,7 +67,7 @@ func (c Config) KeyStatuses() []KeyStatus {
 
 // Default returns the default configuration.
 func Default() Config {
-	return Config{ListenAddr: "127.0.0.1:8080", DBPath: "stockportfolio.db", DailyJobAt: "19:00"}
+	return Config{ListenAddr: "127.0.0.1:8080", DBPath: "stockportfolio.db", DailyJobAt: "19:00", FXJobAt: "13:30"}
 }
 
 // Load reads path (if it exists) over defaults, then applies env overrides.

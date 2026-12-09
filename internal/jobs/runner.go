@@ -182,24 +182,56 @@ func (r *Runner) Schedule(ctx context.Context, at string) error {
 	if err != nil {
 		return err
 	}
+	r.sched(ctx, hh, mm)
+	return nil
+}
+
+func (r *Runner) sched(ctx context.Context, hh, mm int) {
+	scheduleAt(ctx, r.now, hh, mm, func() {
+		if res, err := r.Run(ctx); err != nil {
+			slog.Error("daily job", "err", err)
+		} else {
+			slog.Info("daily job", "status", res.Status, "run_id", res.ID)
+		}
+	})
+}
+
+// ScheduleFX refreshes USDBRL on its own timer every day at "HH:MM"
+// America/Sao_Paulo until ctx is done. It is deliberately not a Runner run:
+// it must not log a job_runs row or resolve the daily run's fetch alerts.
+func ScheduleFX(ctx context.Context, d Deps, at string) error {
+	hh, mm, err := parseClock(at)
+	if err != nil {
+		return fmt.Errorf("fx_job_at: %w", err)
+	}
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	scheduleAt(ctx, d.Now, hh, mm, func() {
+		note, err := RefreshFX(ctx, d)
+		if err != nil {
+			slog.Warn("fx refresh", "err", err)
+			return
+		}
+		slog.Info("fx refresh", "note", note)
+	})
+	return nil
+}
+
+// scheduleAt calls fn every day at hh:mm America/Sao_Paulo until ctx is done.
+func scheduleAt(ctx context.Context, now func() time.Time, hh, mm int, fn func()) {
 	go func() {
 		for {
-			wait := NextRun(r.now(), hh, mm).Sub(r.now())
-			t := time.NewTimer(wait)
+			t := time.NewTimer(NextRun(now(), hh, mm).Sub(now()))
 			select {
 			case <-ctx.Done():
 				t.Stop()
 				return
 			case <-t.C:
 			}
-			if res, err := r.Run(ctx); err != nil {
-				slog.Error("daily job", "err", err)
-			} else {
-				slog.Info("daily job", "status", res.Status, "run_id", res.ID)
-			}
+			fn()
 		}
 	}()
-	return nil
 }
 
 func parseClock(at string) (int, int, error) {

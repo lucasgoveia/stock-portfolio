@@ -824,3 +824,24 @@ func (f failYearly) Scan(ctx context.Context, kind marketdata.CotahistFileKind, 
 	}
 	return f.fakeCotahist.Scan(ctx, kind, t, flt, fn)
 }
+
+func TestRefreshFXStandalone(t *testing.T) {
+	ctx := context.Background()
+	e := setup(t)
+	e.deps.Now = func() time.Time { return time.Date(2026, 11, 17, 17, 0, 0, 0, time.UTC) }
+	note, err := RefreshFX(ctx, e.deps)
+	if err != nil || !strings.Contains(note, "2026-11-17") {
+		t.Fatalf("note=%q err=%v", note, err)
+	}
+	q, err := cash.NewRateStore(e.conn).USDBRL(ctx, "2026-11-17")
+	if err != nil || q.Value.String() != "5.31" {
+		t.Fatalf("stored = %+v, %v", q, err)
+	}
+	if n := e.count(t, "select count(*) from job_runs"); n != 0 {
+		t.Fatalf("job_runs rows = %d, want 0", n)
+	}
+	e.deps.FX = nil
+	if _, err := RefreshFX(ctx, e.deps); !errors.Is(err, ErrSkipped) {
+		t.Fatalf("nil FX err = %v", err)
+	}
+}

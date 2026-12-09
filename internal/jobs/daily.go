@@ -165,6 +165,17 @@ func (p *pipeline) tracked(ctx context.Context, market string) ([]db.Asset, erro
 	return out, nil
 }
 
+// RefreshFX fetches the latest PTAX bulletins and stores them (the daily
+// pipeline's fx step, runnable alone). The bulletin for a day is out about
+// 13:05 BRT, hours before the 19:00 daily run.
+func RefreshFX(ctx context.Context, d Deps) (string, error) {
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	p := &pipeline{d: d}
+	return p.fx(ctx, civilDay(d.Now().In(SaoPaulo())))
+}
+
 func (p *pipeline) fx(ctx context.Context, day time.Time) (string, error) {
 	if p.d.FX == nil {
 		return "", ErrSkipped
