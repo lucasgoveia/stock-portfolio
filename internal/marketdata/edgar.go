@@ -111,7 +111,7 @@ type edgarDoc struct {
 type edgarPoint struct {
 	Val    money.Decimal
 	Filed  string
-	Annual bool // from a 10-K (instants only)
+	Annual bool // reported in an annual filing
 }
 
 // isAnnualForm reports whether form is an annual report: 10-K for domestic
@@ -123,9 +123,12 @@ func isAnnualForm(form string) bool {
 
 // series returns the facts of one concept keyed by period end. Flow concepts
 // keep only full-year durations from annual filings; instant concepts keep
-// annual and 10-Q values. The latest filing wins per end date (restatements).
+// annual and 10-Q values. The latest filing wins per end date (restatements),
+// but an end reported by any annual filing stays annual: each 10-Q repeats the
+// prior year-end balance sheet as a comparative.
 func (d *edgarDoc) series(ns, name, unit string, flow bool) map[string]edgarPoint {
 	out := map[string]edgarPoint{}
+	annual := map[string]bool{}
 	for _, f := range d.Facts[ns][name].Units[unit] {
 		if f.End == "" {
 			continue
@@ -150,10 +153,17 @@ func (d *edgarDoc) series(ns, name, unit string, flow bool) map[string]edgarPoin
 		if err != nil {
 			continue
 		}
+		if annualForm {
+			annual[f.End] = true
+		}
 		if cur, ok := out[f.End]; ok && cur.Filed > f.Filed {
 			continue
 		}
-		out[f.End] = edgarPoint{Val: v, Filed: f.Filed, Annual: annualForm}
+		out[f.End] = edgarPoint{Val: v, Filed: f.Filed}
+	}
+	for end, p := range out {
+		p.Annual = annual[end]
+		out[end] = p
 	}
 	return out
 }
@@ -276,7 +286,7 @@ var usGAAPConcepts = edgarConcepts{
 	equity:         []string{"StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"},
 	shares:         []string{"CommonStockSharesOutstanding"},
 	cash:           []string{"CashAndCashEquivalentsAtCarryingValue"},
-	invest:         []string{"MarketableSecuritiesCurrent", "ShortTermInvestments", "AvailableForSaleSecuritiesDebtSecuritiesCurrent"},
+	invest:         []string{"MarketableSecuritiesCurrent", "ShortTermInvestments", "AvailableForSaleSecuritiesDebtSecuritiesCurrent", "DebtSecuritiesCurrent"},
 	noncurrentDebt: []string{"LongTermDebtNoncurrent"},
 	totalDebt:      []string{"LongTermDebt"},
 	currentDebt:    []string{"LongTermDebtCurrent"},

@@ -198,6 +198,11 @@ func run() error {
 		if err := runner.Schedule(ctx, cfg.DailyJobAt); err != nil {
 			return err
 		}
+		if cfg.FXJobAt != "" {
+			if err := jobs.ScheduleFX(ctx, deps, cfg.FXJobAt); err != nil {
+				return err
+			}
+		}
 	}
 
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: api.NewRouter(

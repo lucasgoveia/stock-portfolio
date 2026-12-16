@@ -133,3 +133,68 @@ func TestEDGARCIKForTicker(t *testing.T) {
 		t.Error("expected not found")
 	}
 }
+
+// edgarPeriods serves doc as companyfacts and returns the parsed periods keyed
+// by "end type".
+func edgarPeriods(t *testing.T, doc string) map[string]FinancialPeriod {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(doc))
+	}))
+	defer srv.Close()
+	got, err := NewEDGAR(srv.Client(), srv.URL, srv.URL, "").Financials(context.Background(), "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]FinancialPeriod{}
+	for _, p := range got.Periods {
+		out[p.End.Format("2006-01-02")+" "+p.Type] = p
+	}
+	return out
+}
+
+// A 10-Q repeats the prior year-end balance sheet as a comparative; that must
+// not turn the year end into a quarterly period, whatever the JSON order.
+func TestEDGARYearEndRepeatedByQuarterlyReport(t *testing.T) {
+	got := edgarPeriods(t, `{"entityName":"Acme","facts":{"us-gaap":{
+	 "Revenues":{"units":{"USD":[{"start":"2020-01-01","end":"2020-12-31","val":200,"form":"10-K","filed":"2021-02-01"}]}},
+	 "CashAndCashEquivalentsAtCarryingValue":{"units":{"USD":[
+	  {"end":"2020-12-31","val":10,"form":"10-K","filed":"2021-02-01"},
+	  {"end":"2020-12-31","val":11,"form":"10-Q","filed":"2021-05-01"}]}},
+	 "LongTermDebt":{"units":{"USD":[
+	  {"end":"2020-12-31","val":21,"form":"10-Q","filed":"2021-05-01"},
+	  {"end":"2020-12-31","val":20,"form":"10-K","filed":"2021-02-01"}]}},
+	 "StockholdersEquity":{"units":{"USD":[
+	  {"end":"2020-12-31","val":31,"form":"10-Q","filed":"2021-05-01"},
+	  {"end":"2020-12-31","val":30,"form":"10-K","filed":"2021-02-01"}]}}
+	}}}`)
+	p, ok := got["2020-12-31 "+PeriodAnnual]
+	if !ok {
+		t.Fatalf("no annual period: %+v", got)
+	}
+	for c, want := range map[string]string{ConceptCash: "11", ConceptDebt: "21", ConceptEquity: "31"} {
+		if v, ok := p.Values[c]; !ok || v.String() != want {
+			t.Errorf("%s: got %s (present %v), want %s", c, v.String(), ok, want)
+		}
+	}
+}
+
+func TestEDGARDebtSecuritiesCurrentAddedToCash(t *testing.T) {
+	got := edgarPeriods(t, `{"entityName":"Acme","facts":{"us-gaap":{
+	 "CashAndCashEquivalentsAtCarryingValue":{"units":{"USD":[
+	  {"end":"2019-12-31","val":10,"form":"10-K","filed":"2020-02-01"},
+	  {"end":"2020-12-31","val":20,"form":"10-K","filed":"2021-02-01"}]}},
+	 "MarketableSecuritiesCurrent":{"units":{"USD":[{"end":"2019-12-31","val":5,"form":"10-K","filed":"2020-02-01"}]}},
+	 "DebtSecuritiesCurrent":{"units":{"USD":[
+	  {"end":"2019-12-31","val":3,"form":"10-K","filed":"2020-02-01"},
+	  {"end":"2020-12-31","val":100,"form":"10-K","filed":"2021-02-01"}]}}
+	}}}`)
+	// 2019: the earlier concept wins; 2020: DebtSecuritiesCurrent is used.
+	for end, want := range map[string]string{"2019-12-31": "15", "2020-12-31": "120"} {
+		v := got[end+" "+PeriodAnnual].Values[ConceptCash]
+		if v.String() != want {
+			t.Errorf("%s cash %s, want %s", end, v.String(), want)
+		}
+	}
+}
