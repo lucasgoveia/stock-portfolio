@@ -64,6 +64,10 @@ func (f *fakeUS) RecentFilings(context.Context, string, []string, int) ([]market
 	}, nil
 }
 
+func (f *fakeUS) Exhibit99(context.Context, marketdata.Filing) (string, error) {
+	return "", nil
+}
+
 func (f *fakeUS) Document(context.Context, string, int) (string, error) {
 	f.docs++
 	return secText, nil
