@@ -43,6 +43,7 @@ const Version = "1.0.0"
 type USSource interface {
 	CIKForTicker(ctx context.Context, ticker string) (string, error)
 	RecentFilings(ctx context.Context, cik string, forms []string, perForm int) ([]marketdata.Filing, error)
+	Exhibit99(ctx context.Context, f marketdata.Filing) (string, error)
 	Document(ctx context.Context, url string, maxChars int) (string, error)
 	Financials(ctx context.Context, cik string) (marketdata.FinancialFacts, error)
 }
